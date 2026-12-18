@@ -1,0 +1,17 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="director"
+version="${mod_version}"
+displayName="导演"
+description="Director - client-side camera paths and live shot authoring."
+displayTest="IGNORE_ALL_VERSION"
+
+[[dependencies.director]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1,1.20.2)"
+ordering="NONE"
+side="CLIENT"

@@ -1,0 +1,19 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "director.camera.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "CameraMixin",
+    "GameRendererMixin",
+    "LevelRendererMixin",
+    "OptionsMixin",
+    "ClockTimerMixin",
+    "ClockServerMixin",
+    "ReplayPacketMixin",
+    "ReplayRenderMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

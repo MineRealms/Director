@@ -1,0 +1,23 @@
+group = 'cn.minerealms.director'
+version = '0.2.0'
+sourceSets.main.java.srcDir('../common/src/main/java')
+sourceSets.main.resources.srcDir('../common/src/main/resources')
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+tasks.named('processResources') {
+    inputs.property('mod_version', project.version)
+    filesMatching('META-INF/*mods.toml') { expand(mod_version: project.version) }
+}
+repositories { maven { url = 'https://maven.latvian.dev/releases/' } }
+dependencies {
+    if (providers.gradleProperty('kubeJar').isPresent()) {
+        compileOnly files(providers.gradleProperty('kubeJar').get())
+    } else {
+        compileOnly(kubeCoordinate) { transitive = false }
+    }
+    if (providers.gradleProperty('devMods').isPresent()) {
+        runtimeOnly fileTree(providers.gradleProperty('devMods').get()) { include '*.jar' }
+    }
+}
+tasks.withType(JavaExec).matching { it.name == 'runClient' }.configureEach {
+    maxHeapSize = providers.gradleProperty('clientHeap').orElse('2g').get()
+}

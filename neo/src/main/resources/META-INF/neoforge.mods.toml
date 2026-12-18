@@ -1,0 +1,20 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="director"
+version="${mod_version}"
+displayName="导演"
+description="Director - client-side camera paths and live shot authoring."
+
+
+[[dependencies.director]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1,1.21.2)"
+ordering="NONE"
+side="CLIENT"
+
+[[mixins]]
+config="director.mixins.json"

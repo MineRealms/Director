@@ -1,0 +1,35 @@
+plugins {
+    id 'java'
+    id 'net.neoforged.moddev' version '2.0.148'
+}
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+base.archivesName = 'director-neoforge-1.21.1'
+neoForge {
+    version = '21.1.262'
+    parchment {
+        minecraftVersion = '1.21.1'
+        mappingsVersion = '2024.11.17'
+    }
+    mods { director { sourceSet sourceSets.main } }
+    runs {
+        client {
+            client()
+            if (providers.gradleProperty('quickPlay').isPresent())
+                programArguments.addAll('--quickPlaySingleplayer', providers.gradleProperty('quickPlay').get())
+        }
+    }
+}
+repositories {
+    exclusiveContent {
+        forRepository { mavenCentral() }
+        filter {
+            includeGroup('it.unimi.dsi')
+            includeGroup('org.lwjgl')
+            includeGroupAndSubgroups('io.netty')
+            includeGroup('com.google.guava')
+        }
+    }
+    mavenCentral()
+}
+ext.kubeCoordinate = 'dev.latvian.mods:kubejs-neoforge:2101.7.2-build.382'
+apply from: '../gradle/shared.gradle'

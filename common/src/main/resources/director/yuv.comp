@@ -1,0 +1,90 @@
+#version 430 core
+// Each workgroup owns a 32x16 tile. Each lane writes four luma pairs
+// and their two chroma samples, with no cross-lane read/modify/write.
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=0) writeonly buffer Output { uint pixels[]; };
+layout(binding=0) uniform sampler2D imageRGB;
+layout(binding=1) uniform sampler2D sceneDepth;
+uniform ivec2 size;
+uniform int pitchWords;
+uniform int scaleFactor;
+uniform int hdr;
+uniform float focus;
+uniform float aperture;
+uniform float shutter;
+uniform int linearSource;
+uniform mat4 prevFromClip;
+uniform float nearPlane;
+uniform float farPlane;
+
+vec3 pq(vec3 encoded) {
+    // Linear inputs are in 203 nit diffuse white units. SDR inputs retain
+    // their original dynamic range, with no invented highlight detail.
+    vec3 linear709 = linearSource!=0 ? max(encoded,vec3(0)) :
+        mix(encoded/12.92,pow(max((encoded+.055)/1.055,vec3(0)),vec3(2.4)),greaterThan(encoded,vec3(.04045)));
+    vec3 rgb=mat3(.627404,.069097,.016391,.329283,.919540,.088013,.043313,.011362,.895595)*linear709;
+    vec3 l=pow(clamp(rgb*.0203,0.,1.),vec3(2610./16384.));
+    return pow((.8359375+18.8515625*l)/(1.+18.6875*l),vec3(2523./32.));
+}
+vec3 fetchScene(ivec2 p) {
+    ivec2 hi=textureSize(imageRGB,0)-1;
+    vec3 center=texelFetch(imageRGB,p,0).rgb;
+    if(aperture<=0. && shutter<=0.)return center;
+    float depth=texelFetch(sceneDepth,p,0).r;
+    float distanceZ=nearPlane*farPlane/max(.00001,farPlane-depth*(farPlane-nearPlane));
+    float coc=clamp(abs(1.-focus/max(.01,distanceZ)),0.,1.)*aperture*float(scaleFactor);
+    vec2 uv=(vec2(p)+.5)/vec2(hi+1);
+    vec4 previous=prevFromClip*vec4(uv*2.-1.,depth*2.-1.,1.);
+    vec2 flow=vec2(0.);
+    if(previous.w>.0001){
+        flow=clamp((previous.xy/previous.w*.5+.5-uv)*vec2(hi+1)*shutter,vec2(-64.),vec2(64.));
+    }
+    if(coc<.5 && dot(flow,flow)<.5)return center;
+    vec3 sum=center;float weight=1.;
+    for(int k=0;k<12;k++){
+        float t=(float(k)+.5)/12.;
+        float a=2.399963*float(k);
+        vec2 d=flow*(t-.5)+coc*sqrt(t)*vec2(cos(a),sin(a));
+        ivec2 q=clamp(p+ivec2(round(d)),ivec2(0),hi);
+        float zd=texelFetch(sceneDepth,q,0).r;
+        float w=smoothstep(-.02,0.,(zd-depth)/max(1e-5,1.-depth));
+        sum+=texelFetch(imageRGB,q,0).rgb*w;
+        weight+=w;
+    }
+    return sum/weight;
+}
+vec3 yuv(ivec2 p) {
+    p=clamp(p,ivec2(0),size-1);
+    p.y=size.y-1-p.y;
+    vec3 c=vec3(0);
+    for(int y=0;y<scaleFactor;y++)for(int x=0;x<scaleFactor;x++){
+        vec3 s=fetchScene(p*scaleFactor+ivec2(x,y));
+        c+=scaleFactor>1 && linearSource==0 ? pow(max(s,vec3(0)),vec3(2.2)) : s;
+    }
+    c/=float(scaleFactor*scaleFactor);
+    if(scaleFactor>1 && linearSource==0)c=pow(c,vec3(1./2.2));
+    if(hdr!=0)c=pq(c);
+    vec3 k=hdr!=0?vec3(.2627,.678,.0593):vec3(.2126,.7152,.0722);
+    float y=dot(c,k);
+    return vec3(y,(c.b-y)/(2.*(1.-k.b)),(c.r-y)/(2.*(1.-k.r)));
+}
+void store4(int addr,vec4 values) {
+    uvec4 q=uvec4(round(values*(hdr!=0?4.:1.)));
+    if(hdr!=0){
+        pixels[addr]=(q.x<<6)|(q.y<<22);
+        pixels[addr+1]=(q.z<<6)|(q.w<<22);
+    }else pixels[addr]=q.x|(q.y<<8)|(q.z<<16)|(q.w<<24);
+}
+void main(){
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy)*ivec2(4,2);
+    if(any(greaterThanEqual(p,size)))return;
+    int base=p.x/(hdr!=0?2:4);
+    vec4 chroma=vec4(0.);
+    for(int row=0;row<2;row++){
+        ivec2 t=p+ivec2(0,row);
+        vec3 a=yuv(t),b=yuv(t+ivec2(1,0)),c=yuv(t+ivec2(2,0)),d=yuv(t+ivec2(3,0));
+        store4(base+t.y*pitchWords,16.+219.*vec4(a.x,b.x,c.x,d.x));
+        chroma+=vec4(a.yz+b.yz,c.yz+d.yz);
+    }
+    store4(base+(size.y+p.y/2)*pitchWords,128.+56.*chroma);
+}

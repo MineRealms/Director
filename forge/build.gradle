@@ -1,0 +1,47 @@
+plugins {
+    id 'java'
+    id 'net.minecraftforge.gradle' version '7.0.41'
+    id 'net.minecraftforge.renamer' version '1.1.8'
+}
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+base.archivesName = 'director-forge-1.20.1'
+minecraft {
+    mappings channel: 'official', version: '1.20.1'
+    runs {
+        register('client') {
+            workingDir.convention layout.projectDirectory.dir('run')
+            args '--mixin', 'director.mixins.json'
+            if (providers.gradleProperty('quickPlay').isPresent())
+                args '--quickPlaySingleplayer', providers.gradleProperty('quickPlay').get()
+        }
+    }
+}
+repositories {
+    minecraft.mavenizer(it)
+    maven fg.forgeMaven
+    maven fg.minecraftLibsMaven
+    mavenCentral()
+}
+dependencies { implementation minecraft.dependency('net.minecraftforge:forge:1.20.1-47.4.29') }
+ext.kubeCoordinate = 'dev.latvian.mods:kubejs-forge:2001.6.5-build.16'
+apply from: '../gradle/shared.gradle'
+jar {
+    archiveClassifier = 'unobfuscated'
+    manifest.attributes('MixinConfigs': 'director.mixins.json')
+}
+renamer.mappings.from minecraft.dependency.toSrgFile
+renamer.classes(tasks.named('jar', Jar)) { archiveClassifier = '' }
+tasks.named('assemble') { dependsOn 'renameJar' }
+if (providers.gradleProperty('devMods').isPresent()) {
+    // Third-party development jars can retain SRG method names in their Mixin refmaps.
+    def mappingFile = layout.buildDirectory.file('dev/srg-to-named.srg')
+    def convertMappings = renamer.convert('devSrgToNamed', minecraft.dependency.toSrgFile, 'SRG') {
+        reverse = true
+        output = mappingFile
+    }
+    minecraft.runs.named('client') {
+        systemProperty 'mixin.env.remapRefMap', 'true'
+        systemProperty 'mixin.env.refMapRemappingFile', mappingFile.get().asFile.absolutePath
+    }
+    tasks.matching { it.name == 'runClient' }.configureEach { dependsOn convertMappings }
+}
