@@ -1,0 +1,104 @@
+name: build java mod
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create or update (leave empty to build only)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  forge:
+    name: Forge 1.20.1 (JDK 17)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Forge jar
+        run: ./gradlew -p forge assemble --no-daemon --stacktrace
+
+      - name: Upload Forge jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: director-forge
+          path: |
+            forge/build/libs/director-forge-1.20.1-*.jar
+            !forge/build/libs/*-unobfuscated.jar
+          if-no-files-found: error
+
+  neo:
+    name: NeoForge 1.21.1 (JDK 21)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build NeoForge jar
+        run: ./gradlew -p neo assemble --no-daemon --stacktrace
+
+      - name: Upload NeoForge jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: director-neoforge
+          path: neo/build/libs/director-neoforge-1.21.1-*.jar
+          if-no-files-found: error
+
+  release:
+    name: Publish jars to Release
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+    needs: [forge, neo]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download jars
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Verify jars
+        run: |
+          set -euo pipefail
+          ls -l dist
+          test -n "$(find dist -maxdepth 1 -name 'director-forge-1.20.1-*.jar' -print -quit)"
+          test -n "$(find dist -maxdepth 1 -name 'director-neoforge-1.21.1-*.jar' -print -quit)"
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: Director ${{ inputs.tag || github.ref_name }}
+          files: |
+            dist/director-forge-1.20.1-*.jar
+            dist/director-neoforge-1.21.1-*.jar
+          generate_release_notes: true
+          fail_on_unmatched_files: true
