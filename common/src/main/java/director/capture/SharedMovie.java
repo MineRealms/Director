@@ -15,7 +15,7 @@ final class SharedMovie implements DirectMovie {
     private AnnexBMuxer mux;
     private int destination, frames;
 
-    SharedMovie(Path path, int width, int height, int fps, int scale, Backend backend) throws IOException {
+    SharedMovie(Path path, int width, int height, int fps, int scale, Backend backend, boolean live) throws IOException {
         this.path=path;
         this.width=width;
         this.height=height;
@@ -37,7 +37,7 @@ final class SharedMovie implements DirectMovie {
             surface=new SharedSurface(width,height,scale,metal);
             destination=begin();
             surface.transfer(0,destination);
-            mux=new AnnexBMuxer(path,fps);
+            mux=new AnnexBMuxer(path,fps,live);
             start=System.nanoTime();
         } catch(IOException | RuntimeException | Error failure) {
             close();

@@ -21,6 +21,10 @@ public final class MovieRecorder implements AutoCloseable {
     private boolean closed;
 
     public MovieRecorder(Path file, int width, int height, int fps, String mode) throws IOException {
+        this(file,width,height,fps,mode,false);
+    }
+
+    public MovieRecorder(Path file, int width, int height, int fps, String mode, boolean live) throws IOException {
         if(width<2 || height<2 || width>8192 || height>8192 || (long)width*height>8192L*4320 || fps<1 || fps>120)
             throw new IllegalArgumentException("Invalid resolution or fps");
         this.file=file;
@@ -31,7 +35,7 @@ public final class MovieRecorder implements AutoCloseable {
         boolean explicit=mode.equals("gpu")||mode.equals("hdr")||mode.equals("metal")||mode.equals("amf_gpu");
         DirectMovie selected=null;
         if(explicit || (automatic && !Boolean.getBoolean("director.syncRead") && !Boolean.getBoolean("director.disableInterop"))){
-            try{selected=DirectMovie.open(file,width,height,fps,mode);}
+            try{selected=DirectMovie.open(file,width,height,fps,mode,live);}
             catch(IOException|LinkageError ex){
                 if(explicit)throw new IOException("GPU interop: "+ex.getMessage(),ex);
                 Files.writeString(file.resolveSibling(file.getFileName()+".fallback.txt"),ex.toString());
@@ -45,7 +49,7 @@ public final class MovieRecorder implements AutoCloseable {
         if((long)width*height>4096L*2160*scale*scale)throw new IOException("回读模式输出上限为 4096 × 2160");
         resolve=scale==2?new NativeResolve(width,height):null;
         pipe=new VideoPipe(file,width/scale,height/scale,fps,mode,
-                GL11.glGetString(GL11.GL_VENDOR),GL11.glGetString(GL11.GL_RENDERER));
+                GL11.glGetString(GL11.GL_VENDOR),GL11.glGetString(GL11.GL_RENDERER),live);
         ring=new int[Boolean.getBoolean("director.syncRead") ? 0 : size>16*1024*1024 ? 2 : 3];
         int old=GL11.glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING);
         try {

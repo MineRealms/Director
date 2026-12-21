@@ -2,15 +2,14 @@ package director.script;
 
 import dev.latvian.mods.kubejs.client.KubeJSClient;
 import dev.latvian.mods.kubejs.script.ScriptType;
-import java.util.List;
 
 public final class ScriptBridge {
     private static final ScriptSubmissions SUBMISSIONS = new ScriptSubmissions();
 
     private ScriptBridge() {}
 
-    public static List<String> reload() {
-        return SUBMISSIONS.reload(ScriptBridge::reloadClientScripts, () -> {
+    public static ScriptSubmissions.Published reload() {
+        return SUBMISSIONS.collect(ScriptBridge::reloadClientScripts, () -> {
             var errors = ScriptType.CLIENT.console.errors.iterator();
             return errors.hasNext() ? errors.next().getText() : null;
         });

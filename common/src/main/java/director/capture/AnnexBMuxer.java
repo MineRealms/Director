@@ -2,6 +2,8 @@ package director.capture;
 
 import java.io.*;
 import java.nio.file.*;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.*;
 
 /** Repackage H.264 without decoding it. Limit the writer to one outstanding JNI packet. */
@@ -17,15 +19,21 @@ final class AnnexBMuxer implements AutoCloseable {
     private long bytes;
 
     AnnexBMuxer(Path path, int fps) throws IOException {
+        this(path,fps,false);
+    }
+
+    AnnexBMuxer(Path path, int fps, boolean live) throws IOException {
         file=path;
         partial=file.resolveSibling("partial-"+file.getFileName());
         progress=file.resolveSibling(file.getFileName()+".progress");
         log=file.resolveSibling(file.getFileName()+".log");
         if(Files.exists(file) || Files.exists(partial)) throw new FileAlreadyExistsException(file.toString());
-        ffmpeg=new ProcessBuilder(System.getProperty("director.ffmpeg","ffmpeg"),"-hide_banner","-nostdin",
+        var command=new ArrayList<>(List.of(System.getProperty("director.ffmpeg","ffmpeg"),"-hide_banner","-nostdin",
                 "-loglevel","error","-nostats","-progress",progress.toString(),"-n",
-                "-fflags","+genpts","-r",Integer.toString(fps),"-f","h264","-i","pipe:0","-c:v","copy","-an",
-                "-movflags","+frag_keyframe+empty_moov+default_base_moof",partial.toString())
+                "-fflags","+genpts","-r",Integer.toString(fps),"-f","h264","-i","pipe:0","-c:v","copy","-an"));
+        command.addAll(VideoPipe.muxOptions(live));
+        command.add(partial.toString());
+        ffmpeg=new ProcessBuilder(command)
                 .redirectError(log.toFile()).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
     }
 

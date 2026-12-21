@@ -1,5 +1,6 @@
 package director.replay;
 
+import director.DirectorAccess;
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
@@ -40,6 +41,8 @@ public final class ReplayEngine {
         if(mc().player!=null)mc().player.displayClientMessage(Component.literal("[Director] "+text),false);
     }
     private static void ready(){
+        DirectorAccess.requirePrivate();
+        if(director.Studio.recording())throw new IllegalStateException("先结束画面导出");
         if(scene!=null||recording!=null)throw new IllegalStateException("先执行 /director replay stop");
         if(mc().level==null||mc().player==null||mc().getConnection()==null)throw new IllegalStateException("请先进入世界");
     }
@@ -50,11 +53,11 @@ public final class ReplayEngine {
         message("开始录制 "+name+"，区块半径 "+radius);
     }
     private static boolean offline(){
-        var server=mc().getSingleplayerServer();
-        return server!=null&&!server.isPublished()&&server.getPlayerCount()==1&&mc().player!=null&&mc().player.isSpectator();
+        return DirectorAccess.privateWorld(mc()) && mc().player.isSpectator();
     }
     static void play(String name)throws IOException{
         ready();
+        if(director.actors.ActorStage.active()) throw new IOException("请先 /director actors stop 结束现场表演");
         if(!offline())throw new IOException("请在未对局域网开放的单人世界切换旁观模式后播放");
         scene=new ReplayScene(file(name),name);
         try{scene.seek(0);}catch(IOException|RuntimeException e){disconnect();throw e;}
@@ -71,7 +74,7 @@ public final class ReplayEngine {
         else message("回放列表  "+String.join(", ",names()));
     }
     public static void packet(Packet<?> packet){
-        if(recording==null||!mc().isSameThread()||mc().level!=recording.live)return;
+        if(recording==null||!mc().isSameThread()||mc().level!=recording.live||!DirectorAccess.privateWorld(mc()))return;
         try{recording.packet(packet);}catch(RuntimeException e){fail(e);}
     }
     public static void tick(){
@@ -80,7 +83,7 @@ public final class ReplayEngine {
                 if(!scene.ownsHost()||!offline()){stop();return;}
                 scene.tick();
             }else if(recording!=null){
-                if(mc().level!=recording.live||mc().player==null){stop();return;}
+                if(mc().level!=recording.live||!DirectorAccess.privateWorld(mc())){stop();return;}
                 if(!mc().isPaused())recording.tick();
             }
         }catch(IOException|RuntimeException e){fail(e);}

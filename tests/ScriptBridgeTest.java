@@ -11,6 +11,7 @@ import java.util.function.BooleanSupplier;
 public final class ScriptBridgeTest {
     public static void main(String[] args) throws Exception {
         submissions();
+        actors();
         watch();
         watchData();
         System.out.println("Director script submissions, KubeJS and JSON watches passed");
@@ -48,6 +49,39 @@ public final class ScriptBridgeTest {
             transaction.binding().submit("{\"id\":\"recovered\"}");
         }, () -> null);
         require(result.equals(List.of("{\"id\":\"recovered\"}")), "clean recovery with stale binding");
+    }
+
+    private static void actors() {
+        var scripts=new ScriptSubmissions();
+        var stale=scripts.binding();
+        var mutable=new ActorScript[1];
+        var saved=scripts.collect(()->{
+            stale.scene("stale").player("extra","Guest",0,64,0);
+            var scene=scripts.binding().scene("shop");
+            mutable[0]=scene;
+            scene.player("worker","Steve",0,64,0).slot(0,"minecraft:stick",1)
+                    .walkNear(3,64,0,3).switchAt(4,1).rightClick(3,64,0).face("other");
+            scene.nearestMob("other","minecraft:villager",0,64,1,16).waitTicks(5);
+        },()->null);
+        mutable[0].enableInteractions().player("late","Late",0,64,0);
+        var scene=saved.scenes().get("shop");
+        require(saved.scenes().size()==1 && saved.shots().isEmpty(),"actor-only reload or stale callback");
+        require(!scene.interactions() && scene.roles().size()==2,"live script mutated frozen actors");
+        require(scene.roles().get(0).switches().get(4)==1,"timed hand switch");
+        var enabled=scripts.collect(()->scripts.binding().scene("real").enableInteractions()
+                .player("tech","Alex",1,2,3).rightClick(2,2,3),()->null);
+        require(enabled.scenes().get("real").interactions() && !scene.interactions(),"per-scene opt-in");
+        fails("KubeJS client",()->scripts.collect(()->scripts.binding().scene("bad").enableInteractions(),()->"bad JS"));
+        reject(()->scripts.collect(()->scripts.binding().scene("bad").player("x","Test",0,0,0).face("lost"),()->null));
+        reject(()->scripts.collect(()->scripts.binding().scene("bad").mob("mob",2).rightClick(0,0,0),()->null));
+        reject(()->scripts.binding().scene("bad").player("x","Test",Double.NaN,0,0));
+        reject(()->scripts.binding().scene("bad").player("x","Test",0,0,0).select(9));
+        reject(()->scripts.binding().scene("bad").player("x","Test",0,0,0).switchAt(2,0).switchAt(2,1));
+    }
+
+    private static void reject(Runnable command) {
+        try { command.run(); throw new AssertionError("Invalid actor declaration accepted"); }
+        catch(IllegalArgumentException expected) {}
     }
 
     private static void watch() throws Exception {

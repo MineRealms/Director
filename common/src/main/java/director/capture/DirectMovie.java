@@ -40,12 +40,12 @@ interface DirectMovie extends AutoCloseable {
         }
     }
 
-    static DirectMovie open(Path file, int width, int height, int fps, String mode) throws IOException {
+    static DirectMovie open(Path file, int width, int height, int fps, String mode, boolean live) throws IOException {
         String platform=NativeLibraries.platform(System.getProperty("os.name",""),System.getProperty("os.arch",""));
         Backend backend=Backend.select(mode,platform,glGetString(GL_VENDOR)+" "+glGetString(GL_RENDERER));
-        if(backend==Backend.NVIDIA) return new GpuMovie(file,width,height,fps,mode.equals("hdr"));
+        if(backend==Backend.NVIDIA) return new GpuMovie(file,width,height,fps,mode.equals("hdr"),live);
         if(GpuMovie.aperture>0 || GpuMovie.shutter>0)
             throw new IOException("Metal 和 AMF 直编暂不支持景深或快门，请用 /director optics reset");
-        return new SharedMovie(file,width,height,fps,GpuMovie.supersample,backend);
+        return new SharedMovie(file,width,height,fps,GpuMovie.supersample,backend,live);
     }
 }

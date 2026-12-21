@@ -5,7 +5,7 @@ base=Path(__file__).resolve().parents[1]
 version=re.search(r"version = '([^']+)'",(base/'gradle/shared.gradle').read_text()).group(1)
 out=base/'dist'/version
 out.mkdir(parents=True,exist_ok=True)
-docs=['LICENSE','README.md','ROADMAP.md','CLOCK.md','EDITOR.md','GPU.md','REPLAY.md','RESEARCH.md']
+docs=['LICENSE','README.md','ROADMAP.md','CLOCK.md','EDITOR.md','GPU.md','REPLAY.md','RESEARCH.md','LIVE.md','ACTORS.md']
 def digest(path):return hashlib.sha256(path.read_bytes()).hexdigest()
 def verify_native(z):
     root = 'director/native/'
@@ -46,6 +46,7 @@ def write_bundle(path,entries):
 binaries={doc:base/doc for doc in docs}
 binaries['native/amd/LICENSE-AMF.txt']=base/'native/amd/LICENSE-AMF.txt'
 binaries['tools/encode.ps1']=base/'tools/encode.ps1'
+binaries['examples/actors/workshop.js']=base/'examples/actors/workshop.js'
 example='research/kubejs/client_scripts/director/orbit.js'
 binaries[example]=base/example
 src=binaries.copy()
@@ -62,7 +63,9 @@ for loader in ('forge','neo'):
         for key in ['director/EditScreen.class','director/replay/ReplayEngine.class','director/clock/RecordingClock.class',
                     'director/capture/GpuMovie.class','director/VehicleCamera.class','director/capture/ExportPlan.class',
                     'director/replay/ReplayMotion.class','director/capture/MetalBridge.class',
-                    'director/capture/AmfBridge.class','director/capture/SharedMovie.class']:
+                    'director/capture/AmfBridge.class','director/capture/SharedMovie.class',
+                    'director/actors/ActorPlayer.class','director/script/ActorScript.class',
+                    'director/clock/LiveClock.class','director/capture/LiveMp4.class']:
             assert key in z.namelist()
         assert z.read('director/yuv.comp')==(base/'common/src/main/resources/director/yuv.comp').read_bytes()
         verify_native(z)

@@ -45,9 +45,10 @@ public final class DirectorMod {
         @SubscribeEvent public static void capture(RenderFrameEvent.Post event) { Studio.afterRender(); }
         @SubscribeEvent public static void tick(ClientTickEvent.Post event) {
 
+            director.actors.ActorStage.clientTick();
             director.replay.ReplayEngine.tick();
             Studio.tick();
-            while (Keys.STOP.consumeClick()) Studio.stop();
+            while (Keys.STOP.consumeClick()) Studio.userStop();
             while (Keys.PANEL.consumeClick()) if (Minecraft.getInstance().screen == null) Studio.open();
             while (Keys.MARK.consumeClick()) if (Minecraft.getInstance().screen == null) Studio.attempt(() -> Studio.mark(-1));
         }

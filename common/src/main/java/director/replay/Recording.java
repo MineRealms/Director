@@ -1,6 +1,7 @@
 package director.replay;
 
 import com.mojang.datafixers.util.Pair;
+import director.actors.ActorPlayer;
 import io.netty.buffer.*;
 import java.io.*;
 import java.nio.file.Path;
@@ -27,6 +28,7 @@ final class Recording implements AutoCloseable {
     private final Set<Long> chunks=new HashSet<>();
     private final Set<Long> replaced=new HashSet<>();
     private final Map<Integer,UUID> previous=new HashMap<>();
+    private final Map<Integer,ItemStack[]> equipment=new HashMap<>();
     private int x,z,packets;
     long networkCount;
     private boolean closed;
@@ -55,7 +57,7 @@ final class Recording implements AutoCloseable {
     void tick() throws IOException {
         int tick=tape.next();
         boolean full=tick%Tape.PERIOD==0;
-        if(full){chunks.clear();previous.clear();}
+        if(full){chunks.clear();previous.clear();equipment.clear();}
         var mc=Minecraft.getInstance();
         Entity camera=Objects.requireNonNullElse(mc.getCameraEntity(),mc.player);
         x=camera.blockPosition().getX()>>4;
@@ -113,13 +115,20 @@ final class Recording implements AutoCloseable {
                 out.writeFloat(e instanceof LivingEntity l?l.yBodyRot:e.getYRot());
                 var velocity=e.getDeltaMovement();
                 out.writeFloat((float)velocity.x);out.writeFloat((float)velocity.y);out.writeFloat((float)velocity.z);
+                if(e instanceof ActorPlayer actor)ActorVisuals.write(out,live,actor,spawn,equipment);
             }
+            equipment.keySet().retainAll(ids);
             previous.keySet().retainAll(ids);out.setInt(mark,ids.size());
             tape.submit(ByteBufUtil.getBytes(raw),full);
         } finally {raw.release();}
     }
     private void spawn(FriendlyByteBuf out,Entity e){
         out.writeUUID(e.getUUID());
+        if(e instanceof ActorPlayer actor){
+            out.writeUtf(ActorVisuals.TYPE);
+            out.writeUtf(actor.getGameProfile().getName(),16);
+            return;
+        }
         out.writeUtf(BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString());
         if(e instanceof Player p)out.writeUtf(p.getGameProfile().getName());
         var metadata=e.getEntityData().getNonDefaultValues();

@@ -1,6 +1,7 @@
 package director.replay;
 
 import com.mojang.authlib.GameProfile;
+import director.actors.ActorPlayer;
 import director.camera.CameraRig;
 import director.camera.internal.CameraState;
 import io.netty.buffer.*;
@@ -33,6 +34,7 @@ final class ReplayScene implements AutoCloseable {
     private final Map<Integer,Entity> actors=new HashMap<>();
     private final Map<String,EntityType<?>> types=new HashMap<>();
     ClientLevel stage;
+    private ReplayChunks tracker;
     private int cursor=-1;
     private double camX,camY,camZ;
     private float yaw,pitch;
@@ -102,12 +104,13 @@ final class ReplayScene implements AutoCloseable {
             @Override public void disconnect() {}
         };
         bind(stage);
+        tracker=ReplayChunks.attach(stage);
     }
     private void discardStage(){
         for(int id:actors.keySet())stage.removeEntity(id,Entity.RemovalReason.DISCARDED);
         for(long key:chunks)Protocol.drop(stage,new ChunkPos(key));
         chunks.clear();actors.clear();
-        var old=stage;stage=null;
+        var old=stage;stage=null;tracker=null;
         Protocol.unload(old);
     }
     private void apply(Tape.Frame frame,ByteBuf data)throws IOException {
@@ -131,7 +134,11 @@ final class ReplayScene implements AutoCloseable {
         }
         Set<Long> active=new HashSet<>();
         for(int n=in.readInt();n>0;n--)active.add(in.readLong());
-        for(long key:chunks)if(!active.contains(key))Protocol.drop(stage,new ChunkPos(key));
+        for(long key:chunks)if(!active.contains(key)){
+            var pos=new ChunkPos(key);
+            Protocol.drop(stage,pos);
+            if(tracker!=null)tracker.update(pos.x,pos.z,false);
+        }
         chunks.clear();chunks.addAll(active);
         stage.getChunkSource().updateViewCenter(cx,cz);
         for(int batch=0;batch<2;batch++)
@@ -141,7 +148,7 @@ final class ReplayScene implements AutoCloseable {
             int id=in.readInt();
             boolean spawn=in.readBoolean();
             var prior=spawn && frame.snapshot() && !seeking ? motion(actors.get(id)) : null;
-            if(spawn)spawn(in,id);
+            boolean created=spawn && spawn(in,id);
             seen.add(id);
             int age=in.readInt();
             double x=in.readDouble(),y=in.readDouble(),z=in.readDouble();
@@ -157,7 +164,9 @@ final class ReplayScene implements AutoCloseable {
                 living.yBodyRotO=spawn?body:living.yBodyRot;
                 living.yHeadRot=head;living.yBodyRot=body;
             }
-            if(spawn){
+            if(actor instanceof ActorPlayer performer){
+                ActorVisuals.read(in,stage,performer);
+            }else if(spawn){
                 if(prior!=null && prior.continues(actor.getId(),actor.getUUID(),actor.getType(),age)){
                     // Both renderers (xOld) and tracked cameras (xo) need the same endpoint.
                     actor.xOld=actor.xo=prior.x();
@@ -168,8 +177,8 @@ final class ReplayScene implements AutoCloseable {
                         living.yHeadRotO=prior.head();living.yBodyRotO=prior.body();
                     }
                 }else actor.setOldPosAndRot();
-                Protocol.add(stage,actor);
             }
+            if(created)Protocol.add(stage,actor);
         }
         actors.keySet().removeIf(id->{
             if(seen.contains(id))return false;
@@ -184,17 +193,41 @@ final class ReplayScene implements AutoCloseable {
             actor.getX(),actor.getY(),actor.getZ(),actor.getYRot(),actor.getXRot(),
             actor.getYHeadRot(),actor instanceof LivingEntity living?living.yBodyRot:actor.getYRot());
     }
-    private void spawn(FriendlyByteBuf in,int id){
-        if(actors.remove(id)!=null)stage.removeEntity(id,Entity.RemovalReason.DISCARDED);
+    /** Returns true only for entities that need to be attached to this stage. */
+    private boolean spawn(FriendlyByteBuf in,int id)throws IOException{
         UUID uuid=in.readUUID();String type=in.readUtf();
+        if(ActorVisuals.TYPE.equals(type)){
+            String name=in.readUtf(16);
+            if(id>=0 || !name.matches("[A-Za-z0-9_]{1,16}"))throw new IOException("演员身份无效");
+            // Every checkpoint repeats the actor's full state, but crossing it naturally
+            // should keep the existing skin, renderer and entity in the same scene.
+            if(actors.get(id) instanceof ActorPlayer actor && !actor.isRemoved()
+                    && actor.getUUID().equals(uuid) && actor.getGameProfile().getName().equals(name))return false;
+            if(actors.remove(id)!=null)stage.removeEntity(id,Entity.RemovalReason.DISCARDED);
+            var actor=new ActorPlayer(stage,uuid,name);
+            actor.setId(id);
+            actors.put(id,actor);
+            return true;
+        }
+        if(actors.remove(id)!=null)stage.removeEntity(id,Entity.RemovalReason.DISCARDED);
         var kind=types.get(type);
-        Entity entity=type.equals("minecraft:player")?new RemotePlayer(stage,new GameProfile(uuid,in.readUtf())):
-            kind==null?null:kind.create(stage);
+        Entity entity;
+        if(type.equals("minecraft:player")) {
+            // The recording player is a remote copy on the stage. Vanilla first-person
+            // culling checks the live camera entity, so it cannot hide that copy.
+            entity=new RemotePlayer(stage,new GameProfile(uuid,in.readUtf())){
+                @Override public boolean shouldRender(double x,double y,double z){
+                    return !getBoundingBox().move(xOld-getX(),yOld-getY(),zOld-getZ())
+                            .minmax(getBoundingBox()).inflate(.05).contains(x,y,z) && super.shouldRender(x,y,z);
+                }
+            };
+        }else entity=kind==null?null:kind.create(stage);
         if(entity!=null){
             entity.setId(id);entity.setUUID(uuid);actors.put(id,entity);
         }
         if(in.readBoolean())applyPacket(Protocol.read(in,stage));
         if(in.readBoolean())applyPacket(Protocol.read(in,stage));
+        return entity!=null;
     }
     private boolean present(int x,int z){return chunks.contains(ChunkPos.asLong(x,z));}
     private void applyPacket(Packet<?> packet){
@@ -225,9 +258,9 @@ final class ReplayScene implements AutoCloseable {
                 stage.getBlockEntity(p.getPos(),p.getType()).ifPresent(be->Protocol.update(be,p,stage,sink));
         } else if(packet instanceof ClientboundSetEntityDataPacket p){
             var entity=actors.get(p.id());
-            if(entity!=null)entity.getEntityData().assignValues(p.packedItems());
+            if(entity!=null && !(entity instanceof ActorPlayer))entity.getEntityData().assignValues(p.packedItems());
         } else if(packet instanceof ClientboundSetEquipmentPacket p){
-            if(actors.get(p.getEntity()) instanceof LivingEntity living)
+            if(actors.get(p.getEntity()) instanceof LivingEntity living && !(living instanceof ActorPlayer))
                 p.getSlots().forEach(slot->living.setItemSlot(slot.getFirst(),slot.getSecond()));
         }
     }
@@ -238,6 +271,7 @@ final class ReplayScene implements AutoCloseable {
         applyLayer(x,z,LightLayer.SKY,data.getSkyYMask(),data.getEmptySkyYMask(),data.getSkyUpdates());
         applyLayer(x,z,LightLayer.BLOCK,data.getBlockYMask(),data.getEmptyBlockYMask(),data.getBlockUpdates());
         stage.getLightEngine().setLightEnabled(new ChunkPos(x,z),true);
+        if(tracker!=null)tracker.update(x,z,true);
     }
     private void applyLayer(int x,int z,LightLayer layer,BitSet values,BitSet empty,List<byte[]> updates){
         var engine=stage.getLightEngine();

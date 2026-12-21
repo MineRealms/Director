@@ -18,10 +18,10 @@ final class VideoPipe implements AutoCloseable {
     long written, ioNs, waitNs;
 
     VideoPipe(Path output, int width, int height, int fps, String mode) throws IOException {
-        this(output,width,height,fps,mode,"","");
+        this(output,width,height,fps,mode,"","",false);
     }
 
-    VideoPipe(Path output, int width, int height, int fps, String mode, String vendor, String renderer) throws IOException {
+    VideoPipe(Path output, int width, int height, int fps, String mode, String vendor, String renderer, boolean live) throws IOException {
         file = output.toAbsolutePath();
         Files.createDirectories(file.getParent());
         if (Files.exists(file)) throw new FileAlreadyExistsException(file.toString());
@@ -38,17 +38,24 @@ final class VideoPipe implements AutoCloseable {
         boolean preview = mode.equals("preview");
         List<String> options = candidates(mode,System.getProperty("os.name",""),vendor+" "+renderer);
         String device = options.contains("vaapi") ? vaapiDevice() : "";
-        encoder = choose(exe, options, dims, fps, preview, device);
+        encoder = choose(exe, options, dims, fps, preview, device, live);
         var cmd = begin(exe,encoder,device);
         Collections.addAll(cmd, "-n","-f","rawvideo","-pixel_format","rgba","-video_size",dims,
                 "-framerate",Integer.toString(fps),"-i","pipe:0");
         outputOptions(cmd,encoder,preview,fps);
-        // Fragmented MP4 avoids a second full copy for faststart.
-        Collections.addAll(cmd, "-movflags","+frag_keyframe+empty_moov+default_base_moof",temp.toString());
+        if (live) Collections.addAll(cmd, "-bf", "0");
+        cmd.addAll(muxOptions(live));
+        cmd.add(temp.toString());
         process = new ProcessBuilder(cmd).redirectError(log.toFile()).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
         writer = new Thread(this::writeLoop, "Director encoder");
         writer.setDaemon(true);
         writer.start();
+    }
+
+    // LiveMp4 replaces the final moov's sample durations. Keep media before it and avoid edits.
+    static List<String> muxOptions(boolean live) {
+        return live ? List.of("-use_editlist","0","-movie_timescale","1000000","-video_track_timescale","1000000")
+                : List.of("-movflags","+frag_keyframe+empty_moov+default_base_moof");
     }
 
     static List<String> candidates(String mode, String os, String adapter) {
@@ -115,12 +122,13 @@ final class VideoPipe implements AutoCloseable {
         };
     }
 
-    private String choose(String exe,List<String> candidates,String dims,int fps,boolean preview,String device) throws IOException {
+    private String choose(String exe,List<String> candidates,String dims,int fps,boolean preview,String device,boolean live) throws IOException {
         Path probes=file.resolveSibling(file.getFileName()+".probe.log");
         for (String codec:candidates) {
             var test=begin(exe,codec,device);
             Collections.addAll(test,"-f","lavfi","-i","nullsrc=s="+dims+":r="+fps+",format=rgba","-frames:v","2");
             outputOptions(test,codec,preview,fps);
+            if (live) Collections.addAll(test,"-bf","0");
             Collections.addAll(test,"-f","null","-");
             Files.writeString(probes,"\n["+codec+"] "+(codec.equals("vaapi")?device:"")+"\n",
                     StandardOpenOption.CREATE,StandardOpenOption.APPEND);

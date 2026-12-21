@@ -21,12 +21,12 @@ final class DirectorCommands {
             return 1;
         });
         root.then(literal("help").executes(c -> {
-            Studio.notify("F8 控制台   F9 停止   /director list\n"
+            Studio.notify("F8 控制台   F9 停止   /director list   mode 环境   live [编码器] 实况\n"
                     + "anchor set|look <名称>  ·  preview <镜头> [锚点]\n"
                     + "mark [秒]  ·  undo  ·  save <编号>  ·  reset confirm\n"
                     + "pause  ·  resume  ·  seek <秒>  ·  speed <倍速>  ·  loop on|off  ·  stop\n"
                     + "data 重读 JSON  ·  export <镜头> <fps> PNG 序列\nmovie <镜头> <fps> [auto|gpu|metal|amf_gpu|hdr|preview|nvenc|cpu|qsv|amf|vaapi|videotoolbox] 直接输出视频"
-                    + "\nclock 时间控制  ·  track 跟拍  ·  replay 回放  ·  edit 剪辑台  ·  project 工程  ·  optics 画质"
+                    + "\nclock 时间控制  ·  track 跟拍  ·  replay 回放  ·  actors 虚拟演员  ·  edit 剪辑台  ·  project 工程  ·  optics 画质"
                     + "\nwatch data 监听 JSON 镜头  ·  watch off 停止监听"
                     + (hasKube() ? "\nreload 重跑全部客户端脚本  ·  watch on 监听 KubeJS 镜头" : ""));
             return 1;
@@ -53,9 +53,12 @@ final class DirectorCommands {
                         .suggests((c,b) -> SharedSuggestionProvider.suggest(anchorIds(),b))
                         .executes(c -> attempt(() -> start(StringArgumentType.getString(c,"shot"),
                                 StringArgumentType.getString(c,"anchor")))))));
-        root.then(literal("pause").executes(c -> attempt(() -> player.pause(true,System.nanoTime()))));
-        root.then(literal("resume").executes(c -> attempt(() -> player.pause(false,System.nanoTime()))));
-        root.then(literal("stop").executes(c -> attempt(Studio::stop)));
+        root.then(literal("mode").executes(c -> attempt(() -> Studio.notify(
+                DirectorAccess.privateWorld(Minecraft.getInstance())?"私人单人 · 固定步长 / 回放 / 演员 / 实况"
+                        :"多人或局域网 · 仅实时取景与录制，无世界时钟、回放或演员"))));
+        root.then(literal("pause").executes(c -> attempt(() -> pause(true))));
+        root.then(literal("resume").executes(c -> attempt(() -> pause(false))));
+        root.then(literal("stop").executes(c -> attempt(Studio::userStop)));
         root.then(literal("seek").then(argument("seconds",DoubleArgumentType.doubleArg(0))
                 .executes(c -> attempt(() -> player.seek(DoubleArgumentType.getDouble(c,"seconds"),System.nanoTime())))));
         root.then(literal("speed").then(argument("rate",DoubleArgumentType.doubleArg(0.05,8))
@@ -78,12 +81,18 @@ final class DirectorCommands {
                 .suggests((c,b) -> SharedSuggestionProvider.suggest(new String[]{"24","30","60"},b))
                 .executes(c -> attempt(() -> export(StringArgumentType.getString(c,"shot"),
                         com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c,"fps"),"auto")));
-        for(String mode:new String[]{"auto","gpu","metal","amf_gpu","hdr","preview","nvenc","qsv","amf","vaapi","cpu","videotoolbox"})
+        var liveCommand=literal("live").executes(c -> attempt(() -> live("auto")))
+                .then(literal("png").executes(c -> attempt(() -> live("png"))));
+        for(String mode:new String[]{"auto","gpu","metal","amf_gpu","hdr","preview","nvenc","qsv","amf","vaapi","cpu","videotoolbox"}) {
             rate.then(literal(mode).executes(c -> attempt(() -> export(StringArgumentType.getString(c,"shot"),
                     com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c,"fps"),mode))));
+            liveCommand.then(literal(mode).executes(c -> attempt(() -> live(mode))));
+        }
+        root.then(liveCommand);
         root.then(literal("movie").then(argument("shot",StringArgumentType.word())
                 .suggests((c,b) -> SharedSuggestionProvider.suggest(player.ids(),b)).then(rate)));
         ClockCommands.register(root);
+        ActorCommands.register(root);
         ProjectCommands.register(root);
         director.replay.ReplayCommands.register(root);
         director.capture.CaptureSize.register(root);

@@ -3,6 +3,8 @@ package director;
 import director.camera.CameraRig;
 import director.replay.ReplayEngine;
 import director.script.ScriptBridge;
+import director.script.ActorScript;
+import director.actors.ActorStage;
 import director.script.ScriptWatch;
 import director.script.ScriptWatch.Source;
 import net.minecraft.client.Minecraft;
@@ -25,9 +27,11 @@ public final class Studio {
     private static String anchor;
     private static boolean savedHud;
     private static List<String> scripts = List.of();
+    static Map<String, ActorScript.Scene> scenes = Map.of();
     private static List<String> data = List.of();
     private static boolean dirty;
     private static FrameSequence capture;
+    private static boolean livePaused;
     private static String notice = "";
     private static long noticeUntil;
 
@@ -40,7 +44,11 @@ public final class Studio {
     }
     public static boolean recording() { return capture != null; }
     public static boolean crossedEdit() { return player.crossedEdit(); }
-    public static boolean capturePaused() { return recording() && player.paused(); }
+    public static boolean capturePaused() { return recording() && (livePaused || player.paused()); }
+    static void pause(boolean paused) {
+        if(recording() && player.active()==null) livePaused=paused;
+        else player.pause(paused,System.nanoTime());
+    }
     static Set<String> anchorIds() { return anchors.keySet(); }
     static String anchorName() { return anchor == null ? "here" : anchor; }
     static int marks() { return files == null ? 0 : files.count(); }
@@ -91,6 +99,9 @@ public final class Studio {
     }
 
     public static void disconnect() {
+        ActorStage.stop();
+        director.actors.ActorPlayer.clearProfiles();
+        scenes=Map.of();
         stop();
         EntityTracking.clear();
         closeWatch();
@@ -111,14 +122,16 @@ public final class Studio {
         if (withScripts && !kube) throw new IllegalStateException("未安装 KubeJS，可使用 /director data 重读 JSON");
         try {
             var freshData = files.read();
-            var freshScripts = withScripts ? ScriptBridge.reload() : scripts;
-            if (withScripts && freshScripts.isEmpty())
-                throw new IllegalStateException("未收到镜头，保留旧版本。请检查 kubejs/client_scripts/director/ 中的 Director.submit 调用");
+            var published = withScripts ? ScriptBridge.reload() : null;
+            var freshScripts = withScripts ? published.shots() : scripts;
+            if (withScripts && freshScripts.isEmpty() && published.scenes().isEmpty())
+                throw new IllegalStateException("未收到镜头或场景，保留旧版本。请检查 Director.submit 或 Director.scene");
             var all = new ArrayList<>(freshData);
             all.addAll(freshScripts);
             player.publish(all, System.nanoTime());
             data = freshData;
             scripts = freshScripts;
+            if(withScripts) scenes=published.scenes();
         } finally {
             player.resetClock(System.nanoTime());
         }
@@ -126,7 +139,7 @@ public final class Studio {
 
     static void refresh(boolean withScripts) throws IOException {
         reload(withScripts);
-        notify("已加载 " + player.ids().size() + " 个镜头  ·  v" + player.revision());
+        notify("已加载 " + player.ids().size() + " 个镜头，"+scenes.size()+" 个场景  ·  v" + player.revision());
     }
 
     static void watch(Source source) throws IOException {
@@ -195,7 +208,39 @@ public final class Studio {
         mc().options.hideGui = true;
     }
 
+    static void live(String mode) throws IOException {
+        if(capture!=null) throw new IllegalStateException("已有录制任务");
+        stop();
+        capture=new FrameSequence(mc(),mode);
+        notify("实况录制中 · F9 保存，/director pause 暂停");
+    }
+
+    /** Only explicit stop may publish a shorter live recording. */
+    public static void userStop() {
+        if(capture!=null) {
+            try {
+                if(capture.finishEarly()) {
+                    completed();
+                    return;
+                }
+            } catch(IOException | RuntimeException | LinkageError error) {
+                stop();
+                notify("§c保存实况失败  "+reason(error));
+                return;
+            }
+        }
+        stop();
+    }
+
+    private static void completed() {
+        var done=capture;
+        capture=null;
+        stop();
+        notify("输出完成  " + done.count + " 帧  ·  " + done.location());
+    }
+
     public static void stop() {
+        livePaused=false;
         if (capture != null) {
             var cancelled = capture;
             capture = null;
@@ -213,10 +258,10 @@ public final class Studio {
     }
 
     public static void render() {
-        if (player.active() == null) return;
+        if (player.active() == null && capture==null) return;
         // Fixed-step holds can produce many render frames without a client tick.
         if (capture != null && DirectorMod.Keys.STOP.consumeClick()) {
-            stop();
+            userStop();
             return;
         }
         // With zero client ticks, vanilla's handleKeybinds cannot open the chat
@@ -231,6 +276,10 @@ public final class Studio {
         }
         try {
             if (capture != null) {
+                if(player.active()==null) {
+                    capture.prepare(null,!livePaused && mc().screen==null && mc().getOverlay()==null && !mc().isPaused());
+                    return;
+                }
                 mc().options.hideGui = true;
                 capture.prepare(player, mc().screen == null && mc().getOverlay() == null && !mc().isPaused());
             } else if (!player.advance(System.nanoTime(), mc().isPaused() || mc().getOverlay() != null)) {
@@ -269,12 +318,7 @@ public final class Studio {
     public static void afterRender() {
         if (capture == null) return;
         try {
-            if (capture.save(mc())) {
-                var completed = capture;
-                capture = null;
-                stop();
-                notify("输出完成  " + completed.count + " 帧  ·  " + completed.location());
-            }
+            if (capture.save(mc())) completed();
         } catch (RuntimeException | IOException | LinkageError failure) {
             stop();
             notify("§c" + reason(failure));

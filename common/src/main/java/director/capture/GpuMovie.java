@@ -40,6 +40,9 @@ final class GpuMovie implements DirectMovie {
     private static final float[] IDENTITY={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
 
     GpuMovie(Path path,int width,int height,int fps,boolean hdr)throws IOException{
+        this(path,width,height,fps,hdr,false);
+    }
+    GpuMovie(Path path,int width,int height,int fps,boolean hdr,boolean live)throws IOException{
         this.width=width;this.height=height;scale=supersample;
         w=width/scale;h=height/scale;pq=hdr;
         output=path;log=path.resolveSibling(path.getFileName()+".log");
@@ -74,7 +77,8 @@ final class GpuMovie implements DirectMovie {
             var command=new ArrayList<>(List.of(System.getProperty("director.ffmpeg","ffmpeg"),"-nostdin","-hide_banner","-loglevel","error","-n",
                 "-fflags","+genpts","-r",String.valueOf(fps),"-f",pq?"hevc":"h264","-i","pipe:0","-c:v","copy","-an"));
             if(pq)Collections.addAll(command,"-tag:v","hvc1");
-            Collections.addAll(command,"-movflags","+frag_keyframe+empty_moov+default_base_moof",partial.toString());
+            command.addAll(VideoPipe.muxOptions(live));
+            command.add(partial.toString());
             ffmpeg=new ProcessBuilder(command).redirectError(log.toFile()).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
             stream=new BufferedOutputStream(ffmpeg.getOutputStream(),65536);
             start=System.nanoTime();

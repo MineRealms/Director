@@ -1,5 +1,6 @@
 package director.clock;
 
+import director.DirectorAccess;
 import director.replay.ReplayEngine;
 import net.minecraft.client.Minecraft;
 import net.minecraft.server.MinecraftServer;
@@ -11,6 +12,7 @@ public final class RecordingClock implements AutoCloseable {
     private static volatile RecordingClock active;
     private final MinecraftServer server;
     private final boolean replay;
+    private final boolean live;
     private final FrameClock steps;
     private int sampled = -1;
     private long waiting;
@@ -20,18 +22,18 @@ public final class RecordingClock implements AutoCloseable {
     public static Mode mode() { return mode; }
     public static void mode(Mode value) { mode = value; }
 
-    private static boolean privateWorld(MinecraftServer server) {
-        return server != null && !server.isPublished() && server.getPlayerCount() == 1;
+    public RecordingClock(Minecraft client, int fps) {
+        this(client, fps, false);
     }
 
-    public RecordingClock(Minecraft client, int fps) {
+    public RecordingClock(Minecraft client, int fps, boolean playerView) {
         replay = ReplayEngine.playing();
-        var host = client.getSingleplayerServer();
-        boolean local = !replay && privateWorld(host) && client.getConnection() != null
-                && client.getConnection().getConnection().isMemoryConnection();
-        if (!local && !replay && mode == Mode.FIXED)
-            throw new IllegalStateException("固定步长只支持未开放局域网的单人世界");
-        server = local && mode != Mode.CAMERA ? host : null;
+        if (playerView && replay) throw new IllegalStateException("请先结束回放再录制玩家画面");
+        live = playerView || !DirectorAccess.privateWorld(client);
+        if (live && replay) throw new IllegalStateException("回放需要私人单人世界");
+        if (!playerView && live && mode == Mode.FIXED)
+            throw new IllegalStateException("固定步长只支持私人单人世界，请用 /director clock auto 切换到实时录制");
+        server = !live && !replay && mode != Mode.CAMERA ? client.getSingleplayerServer() : null;
         steps = new FrameClock(fps);
     }
 
@@ -41,7 +43,12 @@ public final class RecordingClock implements AutoCloseable {
         pulse = System.nanoTime();
         active = this;
     }
-    public String description() { return replay ? "replay" : server == null ? "camera-only" : "fixed-20tps"; }
+    public boolean live() { return live; }
+    public String description() {
+        if (live) return "live";
+        if (replay) return "replay";
+        return server == null ? "camera-only" : "fixed-20tps";
+    }
 
     public String summary(int frames, int fps) {
         if (server == null) return "";
@@ -55,6 +62,8 @@ public final class RecordingClock implements AutoCloseable {
     public boolean prepare(int frame, int fps, boolean visible) {
         if (failure != null) throw new IllegalStateException(failure);
         if (replay != ReplayEngine.playing()) throw new IllegalStateException("回放场景已改变");
+        if (!live && !DirectorAccess.privateWorld(Minecraft.getInstance()))
+            throw new IllegalStateException("单人世界已关闭或开放局域网");
         if (!visible) return false;
         if (replay) ReplayEngine.sample(frame / (double)fps);
         return server == null || sampled == frame;
@@ -73,11 +82,11 @@ public final class RecordingClock implements AutoCloseable {
     }
 
     public static boolean permit(MinecraftServer server) {
-        if (ReplayEngine.playing() && privateWorld(server)) return false;
+        if (ReplayEngine.playing() && DirectorAccess.privateServer(server)) return false;
         RecordingClock c = active;
         if (c == null || c.server != server) return true;
         if (c.failure != null) return true;
-        if (server.isPublished() || server.getPlayerCount() != 1 || !server.isRunning()) {
+        if (!DirectorAccess.privateServer(server) || !server.isRunning()) {
             c.failure = "单人世界已关闭或开放局域网";
             return true;
         }
@@ -103,7 +112,7 @@ public final class RecordingClock implements AutoCloseable {
         c.pulse = System.nanoTime();
         Minecraft client = Minecraft.getInstance();
         if (client.getSingleplayerServer() != c.server || client.level == null || client.player == null
-                || client.getConnection() == null || c.server.isPublished()) {
+                || !DirectorAccess.privateWorld(client)) {
             c.failure = "拍摄世界已改变";
             return null;
         }

@@ -6,7 +6,7 @@
 
 在游戏里布置机位、跟拍载具、用四条相机轨道剪辑，再导出 **4K MP4 或无损 PNG 序列**。即使开光影后游戏跑不满 60 FPS，也能在私人单人世界逐帧拍出 60 fps 成片。
 
-[安装与上手](#安装与上手) · [性能实测](#性能实测) · [回放重拍](REPLAY.md) · [四轨剪辑](EDITOR.md) · [显卡与画质](GPU.md) · [指令速查](#指令速查) · [MIT 许可](LICENSE)
+[安装与上手](#安装与上手) · [虚拟演员](ACTORS.md) · [实况录制](LIVE.md) · [性能实测](#性能实测) · [回放重拍](REPLAY.md) · [四轨剪辑](EDITOR.md) · [显卡与画质](GPU.md) · [指令速查](#指令速查) · [MIT 许可](LICENSE)
 
 > **RTX 4060 实测** · 导出同一段 4K OpenGL 动态画面，180 帧从 **13.43 秒缩短至 3.06 秒**。两条路径都用 NVENC，区别在于原始画面需不需要先搬回系统内存。[查看测试条件](#性能实测)
 
@@ -19,6 +19,19 @@
 | 给同一场起飞补拍特写 | 记录附近的区块和实体，在回放里暂停、慢放、跳回起点。换个角度导出，无需重新启动机器。[回放范围](REPLAY.md) |
 | 从全景切到舱内，再切回来 | F8 打开四轨剪辑台，把特写放到上层轨道，拖动、裁剪、变速或加过渡。四条轨道控制同一世界的相机，倒放镜头只改变运镜。[试剪示例](EDITOR.md) |
 | 批量设计同一风格的镜头 | 用 JSON 定义关键帧，或用 KubeJS 循环生成轨迹。停在第 6 秒改半径，保存后直接看这个时刻的新构图。 |
+| 给工厂安排操作员 | 在私人单人存档用 KubeJS 按玩家名创建演员，让他走到机器旁、定时切换工具、转头、潜行和挥手。[示例脚本](examples/actors/workshop.js) |
+
+## 单人导演与多人实况
+
+输入 `/director mode` 确认当前环境。**只录自己的画面**，直接用 `/director live`，按 F9 保存。每次有效渲染保存一帧，保留真实时间间隔；实际渲染 15 FPS 的 10 秒片段约有 150 帧，时长仍为 10 秒。
+
+| 功能 | 私人单人存档 | 远程服务器或已开放局域网 |
+|---|---|---|
+| 玩家视角 `/director live [编码模式]` | 实时可变帧率 | 实时可变帧率 |
+| 运镜、跟拍与画面导出 | 默认按固定步长采样 | 镜头按实际时间前进，指定 FPS 是采样上限 |
+| 控制游戏刻、录制或播放 `.drp`、KubeJS 演员 | 支持；回放需旁观模式 | 不可用 |
+
+只需客户端安装。进入多人环境时不会向远端发送导演操作。[实况录制与时间戳](LIVE.md) · [KubeJS 演员和生物接口](ACTORS.md)
 
 ## 性能实测
 
@@ -65,7 +78,7 @@ ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=codec_na
 
 在未开放局域网的单人世界中，Director 默认让游戏逻辑跟着输出帧号前进。以正常的 20 TPS 为例，导出 60 fps 时每个游戏刻间隔采样三次。渲染慢了，世界会等相机，不会为了追上现实时间跳过预定画面。
 
-一条 10 秒镜头会得到 **600 帧**。如果每秒只能渲染 15 帧，光渲染就约需 40 秒。插值不会增加游戏逻辑刻；读取系统时间的光影动画仍可能不同步。多人实况只固定相机时间，想反复重拍请先[录制回放](REPLAY.md)。[时钟原理](CLOCK.md)
+一条 10 秒镜头会得到 **600 帧**。如果每秒只能渲染 15 帧，光渲染就约需 40 秒。插值不会增加游戏逻辑刻；读取系统时间的光影动画仍可能不同步。多人实况只能采集实际画面。[时钟原理](CLOCK.md)
 
 ## 安装与上手
 
@@ -106,7 +119,7 @@ ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=codec_na
 
 ### 录一次，换机位重拍
 
-在现场输入 `/director replay record launch 3`，等动作结束后输入 `/director replay stop`。默认半径 3 个区块，最多覆盖已加载的 7 × 7 个区块。回放文件保存在 `director/replays/launch.drp`。
+在未开放局域网的私人单人世界输入 `/director replay record launch 3`，等动作结束后输入 `/director replay stop`。默认半径 3 个区块，最多覆盖已加载的 7 × 7 个区块。回放文件保存在 `director/replays/launch.drp`。
 
 在同一客户端、相同模组环境与维度，进入未开放局域网的单人旁观模式。在录制区域内设好锚点，再执行：
 
@@ -163,6 +176,8 @@ ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=codec_na
 
 ### 用 KubeJS 生成镜头
 
+若要编排角色而非镜头，查看 [演员脚本](ACTORS.md)。`Director.scene("shift").player("worker", "Steve", 4.5, 64, 11.5)` 声明一个虚拟玩家，重载后用 `/director actors play shift` 开演。**默认右键只做动作**，真实交互需要该场景在脚本中显式调用 `enableInteractions()`。
+
 可选。两版分别用 KubeJS 2001.6.5-build.16 和 2101.7.2-build.382 验证。安装与版本匹配的 KubeJS 及其前置依赖后，按以下步骤操作。
 
 1. 将示例 [orbit.js](research/kubejs/client_scripts/director/orbit.js) 放入 `kubejs/client_scripts/director/`。脚本示例使用 `Director.submit(JSON.stringify(...))` 提交镜头。
@@ -217,6 +232,8 @@ MP4 会预留 512 MiB 磁盘余量，并按每秒输出时长复查；实际文�
 | 目的 | 指令 |
 | --- | --- |
 | 面板、帮助、列表 | `/director`、`/director help`、`/director list` |
+| 环境与实况 | `/director mode`、`/director live [模式]`、`/director stop` |
+| 演员 | `/director actors list`、`/director actors play <场景>`、`/director actors track <角色>`、`/director actors stop` |
 | 锚点 | `/director anchor set <name>`、`/director anchor look <name>` |
 | 预览与定位 | `/director preview <id> [anchor]`、`/director seek <秒>` |
 | 控制 | `/director pause`、`/director resume`、`/director stop` |
@@ -242,7 +259,7 @@ MP4 会预留 512 MiB 磁盘余量，并按每秒输出时长复查；实际文�
 
 发行文件位于各自的 `build/libs/`。Forge 使用不带 `-unobfuscated` 后缀的 JAR。KubeJS 仅参与编译，可通过 `-PkubeJar=<本地 JAR 绝对路径>` 替换 Maven 坐标。用 `runClient` 启动开发环境，`-PdevMods=<目录>` 可以挂载开发用模组，Forge 需使用已经映射到开发命名的依赖。
 
-`check` 在各加载器的映射类路径上跑十组无窗口回归，包含载具跟踪、当前平台的 JNI 超采样与编码器选择。仅测试独立逻辑时可用 `./tests/verify.ps1 -Gson <gson-2.10.1.jar 的绝对路径>`。另有可选的长视频测试，需要 FFmpeg 和 ffprobe，输出目录每次使用新名称：
+`check` 在各加载器的映射类路径上跑十二组无窗口回归，包含实况时钟、地面寻路、演员脚本、载具跟踪、当前平台的 JNI 超采样与编码器选择。仅测试独立逻辑时可用 `./tests/verify.ps1 -Gson <gson-2.10.1.jar 的绝对路径>`。另有可选的长视频测试，需要 FFmpeg 和 ffprobe，输出目录每次使用新名称：
 
 ```powershell
 javac --release 17 -encoding UTF-8 -d build/tests/long-export common/src/main/java/director/capture/ExportPlan.java common/src/main/java/director/capture/VideoPipe.java tests/LongVideoTest.java

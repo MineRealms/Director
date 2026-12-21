@@ -37,7 +37,8 @@ def reveal = file('../common/src/main/resources/assets/director/shots/reveal.jso
     'director.timeline.TimelineTest', 'director.PlaybackTest', 'director.EditorTest',
     'director.script.ScriptBridgeTest', 'director.clock.FrameClockTest',
     'director.capture.ExportPlanTest', 'director.capture.CapturePlatformTest', 'director.replay.ReplayTapeTest',
-    'director.replay.ReplayMotionTest', 'director.TrackingTest'
+    'director.replay.ReplayMotionTest', 'director.TrackingTest',
+    'director.clock.LiveClockTest', 'director.actors.WalkPathTest'
 ].each { entry ->
     def run = tasks.register('verify' + entry.tokenize('.').last(), JavaExec) {
         group = 'verification'
