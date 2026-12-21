@@ -33,6 +33,14 @@ public final class CapturePlatformTest {
         VideoPipe.outputOptions(apple,"videotoolbox",true,60);
         check(apple.contains("h264_videotoolbox") && apple.get(apple.indexOf("-allow_sw")+1).equals("0")
                 && !apple.contains("-vaapi_device"));
+        check(DirectMovie.Backend.select("auto","macos-aarch64","Apple M2")==DirectMovie.Backend.METAL);
+        check(DirectMovie.Backend.select("gpu","windows-x86_64","ATI Technologies Inc.")==DirectMovie.Backend.D3D11);
+        check(DirectMovie.Backend.select("auto","linux-x86_64","Mesa Radeon")==DirectMovie.Backend.VULKAN);
+        check(DirectMovie.Backend.select("auto","linux-aarch64","NVIDIA")==DirectMovie.Backend.NVIDIA);
+        try {
+            DirectMovie.Backend.select("metal","windows-x86_64","Radeon");
+            throw new AssertionError("explicit metal selected a foreign ABI");
+        } catch(IOException expected) {}
 
         // Compare the actual native output to a floating-point reference. Use
         // non-tile-aligned dimensions so stride, orientation and channel errors show up.

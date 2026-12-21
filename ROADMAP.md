@@ -24,9 +24,15 @@
 
 ## 第二批：跨平台录制
 
-[编码器与原生库矩阵](GPU.md) 列出支持目标和实际测试范围。通用 4× 超采样覆盖 Windows、Linux 和 macOS 的 x86-64、ARM64 JVM。Apple M 使用 VideoToolbox；Radeon 在 Windows 优先 AMF，在 Linux 优先 VA-API。两者都经显存回读。CUDA 显存直编新增 Linux ARM64 构建目标。
+[编码器与原生库矩阵](GPU.md) 列出支持目标和实际测试范围。通用 4× 超采样覆盖 Windows、Linux 和 macOS 的 x86-64、ARM64 JVM。在兼容回读模式中，Apple M 使用 VideoToolbox；Radeon 在 Windows 优先 AMF，在 Linux 优先 VA-API。CUDA 显存直编新增 Linux ARM64 构建目标。
 
 验收时用同一台机器分别执行指定硬件模式和 `auto`，保存 `video.mp4.stats` 与 `video.mp4.probe.log`，核对实际编码器。对比 `ssaa off` 和 `ssaa 4x` 的输出尺寸、画面方向、帧序与等待时间。指定模式失败时应报错，自动模式可回退。优先补测 Apple M、Windows Radeon、Linux Radeon 和 Linux ARM64 NVIDIA。
+
+## 第三批：Apple 和 AMD 原生直编
+
+新增 `metal`、`amf_gpu`。macOS 通过 IOSurface 和 Metal 把画面交给 VideoToolbox；Windows 与 Linux 分别通过 D3D11 和 Vulkan 把画面交给 AMF。三条路径都输出 8 位 H.264。旧的 `videotoolbox`、`amf` 和 `vaapi` 仍可用于对照。
+
+已经完成两种 macOS 架构和 Windows / Linux x86-64 的构建，检查过共享纹理传递、封装完整性和不兼容设备上的失败处理。**未完成实机验收**：在 Apple M 和 Radeon 设备上分别按 [GPU 验证步骤](GPU.md#验证范围) 测试直接指定和自动选择，记录显卡、系统、驱动、`encoder` 和帧数，重点核对红蓝通道、画面方向、暂停恢复和重复启动。游戏内长镜头和光影验证是下一步。
 
 ## 后续工作与验收标准
 

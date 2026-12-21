@@ -20,7 +20,7 @@ final class EditScreen extends Screen {
     private static final int[] ACCENT={0xff57e1c2,0xff7fbaff,0xffc6a1ff,0xffffb27a};
     private static final int[] FILL={0xff195e59,0xff235182,0xff664a82,0xff854a38};
     private static final int ROW=17;
-    private static final String[] OUTPUT={"auto","gpu","hdr","preview","cpu","amf","vaapi","videotoolbox","nvenc","qsv"};
+    private static final String[] OUTPUT={"auto","gpu","hdr","preview","cpu","amf","vaapi","videotoolbox","nvenc","qsv","metal","amf_gpu"};
     private int mode;
     private final List<Hit> buttons=new ArrayList<>();
     private final List<String> saved=new ArrayList<>();
@@ -213,7 +213,13 @@ final class EditScreen extends Screen {
         slot(g,6,10,line,"撤销","撤销上次剪辑，Ctrl+Z",false,() -> history(false));
         slot(g,7,10,line,"重做","重做上次剪辑，Ctrl+Y",false,() -> history(true));
         slot(g,8,10,line,Integer.toString(fps),"切换输出帧率和吸附网格",false,() -> fps=fps==30?60:fps==60?24:30);
-        slot(g,9,10,line,mode==0?"导出":OUTPUT[mode].equals("videotoolbox")?"VT":OUTPUT[mode].toUpperCase(Locale.ROOT),
+        String outputLabel=switch(OUTPUT[mode]){
+            case "auto" -> "导出";
+            case "videotoolbox" -> "VT";
+            case "amf_gpu" -> "AMF直";
+            default -> OUTPUT[mode].toUpperCase(Locale.ROOT);
+        };
+        slot(g,9,10,line,outputLabel,
                 "输出 MP4 · "+OUTPUT[mode]+"   G 切换模式",true,this::startExport);
         Clip sel=ghost==null?current():ghost;
         String desc=sel==null ? "拖动片段换位或换轨，拖边缘裁剪，Ctrl 拖右侧变速" :

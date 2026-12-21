@@ -11,7 +11,7 @@
 - [固定时钟和实体跟拍](CLOCK.md) 可以按输出帧率推进单人世界，也能绑定移动的飞船。
 - [离线回放](REPLAY.md) 记录周围区块与实体变化，支持倒退、定位和换机位重拍。
 - [四轨相机剪辑台](EDITOR.md) 从 F8 进入，支持拖放、剪裁、变速、过渡及保存工程。
-- [GPU 录制与画质设置](GPU.md) 介绍 Apple、AMD、Intel、NVIDIA 的编码选择，跨平台超采样与 NVIDIA 显存直编。
+- [GPU 录制与画质设置](GPU.md) 介绍 Apple、AMD、Intel、NVIDIA 的编码选择，跨平台超采样与显存直编。
 
 ## 安装
 
@@ -101,8 +101,10 @@ MP4 会预留 512 MiB 磁盘余量，并按每秒输出时长复查；实际文�
 
 | 模式 | 用途 |
 | --- | --- |
-| `auto` 或省略 | 优先尝试 NVIDIA 显存直编，初始化失败后使用 FFmpeg 选取可用编码器 |
-| `gpu`、`hdr` | 强制使用原生显存直编，分别输出 8 位 H.264、10 位 HEVC PQ |
+| `auto` 或省略 | 按平台和渲染设备尝试显存直编，初始化失败后用 FFmpeg 选取可用编码器 |
+| `gpu` | 强制显存直编 H.264，按渲染设备选择 NVIDIA、Apple 或 AMD |
+| `metal`、`amf_gpu` | 实验性直编：macOS Metal + VideoToolbox、Windows D3D11 / Linux Vulkan + AMF |
+| `hdr` | NVIDIA 显存直编 10 位 HEVC PQ |
 | `preview` | 输出宽度最多 1280 的低成本样片，游戏仍按窗口尺寸渲染 |
 | `nvenc`、`qsv`、`amf`、`vaapi`、`videotoolbox` | 分别指定 NVIDIA、Intel、AMD AMF、Linux VA-API 和 Apple VideoToolbox 硬编。指定模式失败会报错 |
 | `cpu` | 使用 libx264 |
@@ -162,4 +164,4 @@ java -Xmx32m -cp build/tests/long-export director.capture.LongVideoTest build/te
 
 ## 许可
 
-Director 采用 [MIT 许可证](LICENSE)。[NVIDIA 编码头文件](native/include/encoder_api.h) 和 Gradle Wrapper 保留各自的版权与许可声明。
+Director 采用 [MIT 许可证](LICENSE)。[NVIDIA 编码头文件](native/include/encoder_api.h)、[AMD AMF](native/amd/LICENSE-AMF.txt) 和 Gradle Wrapper 保留各自的版权与许可声明。

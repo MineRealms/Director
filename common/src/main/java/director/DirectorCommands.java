@@ -25,7 +25,7 @@ final class DirectorCommands {
                     + "anchor set|look <名称>  ·  preview <镜头> [锚点]\n"
                     + "mark [秒]  ·  undo  ·  save <编号>  ·  reset confirm\n"
                     + "pause  ·  resume  ·  seek <秒>  ·  speed <倍速>  ·  loop on|off  ·  stop\n"
-                    + "data 重读 JSON  ·  export <镜头> <fps> PNG 序列\nmovie <镜头> <fps> [auto|gpu|hdr|preview|nvenc|cpu|qsv|amf|vaapi|videotoolbox] 直接输出视频"
+                    + "data 重读 JSON  ·  export <镜头> <fps> PNG 序列\nmovie <镜头> <fps> [auto|gpu|metal|amf_gpu|hdr|preview|nvenc|cpu|qsv|amf|vaapi|videotoolbox] 直接输出视频"
                     + "\nclock 时间控制  ·  track 跟拍  ·  replay 回放  ·  edit 剪辑台  ·  project 工程  ·  optics 画质"
                     + "\nwatch data 监听 JSON 镜头  ·  watch off 停止监听"
                     + (hasKube() ? "\nreload 重跑全部客户端脚本  ·  watch on 监听 KubeJS 镜头" : ""));
@@ -78,7 +78,7 @@ final class DirectorCommands {
                 .suggests((c,b) -> SharedSuggestionProvider.suggest(new String[]{"24","30","60"},b))
                 .executes(c -> attempt(() -> export(StringArgumentType.getString(c,"shot"),
                         com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c,"fps"),"auto")));
-        for(String mode:new String[]{"auto","gpu","hdr","preview","nvenc","qsv","amf","vaapi","cpu","videotoolbox"})
+        for(String mode:new String[]{"auto","gpu","metal","amf_gpu","hdr","preview","nvenc","qsv","amf","vaapi","cpu","videotoolbox"})
             rate.then(literal(mode).executes(c -> attempt(() -> export(StringArgumentType.getString(c,"shot"),
                     com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c,"fps"),mode))));
         root.then(literal("movie").then(argument("shot",StringArgumentType.word())

@@ -10,7 +10,7 @@ import org.lwjgl.system.MemoryUtil;
 /** Render-thread only. The caller owns the simulation clock. Frames are read bottom-up. */
 public final class MovieRecorder implements AutoCloseable {
     private final VideoPipe pipe;
-    private final GpuMovie gpu;
+    private final DirectMovie gpu;
     private final NativeResolve resolve;
     private final Path file;
     private final int size, width, height;
@@ -28,10 +28,10 @@ public final class MovieRecorder implements AutoCloseable {
         this.height=height;
         size=width*height*4;
         boolean automatic=mode.equals("auto");
-        boolean explicit=mode.equals("gpu")||mode.equals("hdr");
-        GpuMovie selected=null;
+        boolean explicit=mode.equals("gpu")||mode.equals("hdr")||mode.equals("metal")||mode.equals("amf_gpu");
+        DirectMovie selected=null;
         if(explicit || (automatic && !Boolean.getBoolean("director.syncRead") && !Boolean.getBoolean("director.disableInterop"))){
-            try{selected=new GpuMovie(file,width,height,fps,mode.equals("hdr"));}
+            try{selected=DirectMovie.open(file,width,height,fps,mode);}
             catch(IOException|LinkageError ex){
                 if(explicit)throw new IOException("GPU interop: "+ex.getMessage(),ex);
                 Files.writeString(file.resolveSibling(file.getFileName()+".fallback.txt"),ex.toString());

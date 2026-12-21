@@ -16,6 +16,11 @@ def verify_native(z):
             modules = {'resolve':['NativeResolve_half']}
             if os_name=='linux' or (os_name=='windows' and not arm):
                 modules['nv']=['NativeEncoder_'+op for op in ('open','encode','destroy')]
+            methods=('open','begin','submit','finish','destroy')
+            if os_name=='macos':
+                modules['metal']=['MetalBridge_'+op for op in methods]
+            elif not arm:
+                modules['amf']=['AmfBridge_'+op for op in methods]
             for module, methods in modules.items():
                 key = f'{root}{os_name}-{arch}/{prefix}director_{module}.{extension}'
                 data = z.read(key)
@@ -39,6 +44,7 @@ def write_bundle(path,entries):
             z.write(p,loc)
     with zipfile.ZipFile(path) as z:assert not z.testzip()
 binaries={doc:base/doc for doc in docs}
+binaries['native/amd/LICENSE-AMF.txt']=base/'native/amd/LICENSE-AMF.txt'
 binaries['tools/encode.ps1']=base/'tools/encode.ps1'
 example='research/kubejs/client_scripts/director/orbit.js'
 binaries[example]=base/example
@@ -49,21 +55,30 @@ for loader in ('forge','neo'):
     with zipfile.ZipFile(jar) as z:
         assert z.testzip() is None
         assert z.read('META-INF/LICENSE')==(base/'LICENSE').read_bytes()
+        assert z.read('META-INF/LICENSE-AMF.txt')==(base/'native/amd/LICENSE-AMF.txt').read_bytes()
         metadata='mods.toml' if loader=='forge' else 'neoforge.mods.toml'
         assert b'license="MIT"' in z.read('META-INF/'+metadata)
         assert not any(p.endswith('/Probe.class') for p in z.namelist())
         for key in ['director/EditScreen.class','director/replay/ReplayEngine.class','director/clock/RecordingClock.class',
                     'director/capture/GpuMovie.class','director/VehicleCamera.class','director/capture/ExportPlan.class',
-                    'director/replay/ReplayMotion.class']:
+                    'director/replay/ReplayMotion.class','director/capture/MetalBridge.class',
+                    'director/capture/AmfBridge.class','director/capture/SharedMovie.class']:
             assert key in z.namelist()
         assert z.read('director/yuv.comp')==(base/'common/src/main/resources/director/yuv.comp').read_bytes()
         verify_native(z)
     binaries[jar.name]=jar
 src['research/verify.ps1']=base/'research/verify.ps1'
-for part in ('forge/src','neo/src','common/src','gradle','tests','tools','native',
+for part in ('forge/src','neo/src','common/src','gradle','tests','tools',
+             'native/include','native/cross','native/amd/windows','native/amd/linux',
              'research/common','research/forge','research/neo','research/test'):
     for p in (base/part).rglob('*'):
+        if 'build' in p.relative_to(base).parts:
+            continue
         if p.is_file() and p.suffix not in ['.pyc','.class','.obj','.exe','.pdb','.lib','.exp']:
+            src[p.relative_to(base).as_posix()]=p
+for part in ('native','native/amd','native/apple'):
+    for p in (base/part).iterdir():
+        if p.is_file() and p.suffix in ('.md','.txt','.m','.c','.cpp','.h','.py','.sh','.cmd','.ps1'):
             src[p.relative_to(base).as_posix()]=p
 for sub in ['','forge','neo']:
     for p in (base/sub).iterdir():

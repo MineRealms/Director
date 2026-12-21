@@ -10,7 +10,7 @@ import static org.lwjgl.opengl.GL43C.*;
 import static org.lwjgl.glfw.GLFW.*;
 
 /** Converts in VRAM, interops in VRAM. Only compressed bytes go through the pipe. */
-final class GpuMovie implements AutoCloseable {
+final class GpuMovie implements DirectMovie {
     final int w,h,width,height,pitch,scale;
     final boolean pq;
     static int supersample=1;
@@ -94,7 +94,7 @@ final class GpuMovie implements AutoCloseable {
             }finally{glDeleteShader(cs);}
         }
     }
-    void capture(int tex)throws IOException{
+    @Override public void capture(int tex)throws IOException{
         if(closed)throw new IOException("Native recorder closed");
         if(pending.size()==ids.length)drain();
         long tick=System.nanoTime();
@@ -163,8 +163,8 @@ final class GpuMovie implements AutoCloseable {
         if(compressed==null||compressed.length==0||!ffmpeg.isAlive())throw new IOException("No encoded frame, see "+log);
         stream.write(compressed);payload+=compressed.length;written++;encodeNs+=System.nanoTime()-t;
     }
-    String codec(){return pq?"cuda-gl-nvenc-hevc-pq":"cuda-gl-nvenc-h264";}
-    void finish()throws IOException{
+    @Override public String codec(){return pq?"cuda-gl-nvenc-hevc-pq":"cuda-gl-nvenc-h264";}
+    @Override public void finish()throws IOException{
         try{
             while(!pending.isEmpty())drain();
             stream.close();stream=null;
