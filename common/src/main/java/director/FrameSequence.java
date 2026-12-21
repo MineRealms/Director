@@ -1,6 +1,7 @@
 package director;
 
 import director.timeline.Shot;
+import director.capture.ExportPlan;
 import director.capture.MovieRecorder;
 import director.capture.PngWriter;
 import director.capture.CaptureSize;
@@ -9,16 +10,14 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 
 /** A single render-thread transaction owns the clock, framebuffer size and output. */
 final class FrameSequence {
-    private static final long RESERVE = 512L << 20;
     final Path folder;
     final int count;
-    private final int fps, width, height;
+    private final int fps, width, height, spaceCheckInterval;
     private int frame;
     private boolean armed;
     private final MovieRecorder movie;
@@ -30,9 +29,7 @@ final class FrameSequence {
     FrameSequence(Minecraft client, Shot shot, int fps, String mode) throws IOException {
         this.fps = fps;
         this.client = client;
-        double total = shot.duration() * fps;
-        if (fps < 1 || fps > 60 || total > 3600) throw new IllegalArgumentException("每次最多输出 3600 帧，帧率为 1 到 60");
-        count = Math.max(1, (int)Math.ceil(total));
+        count = ExportPlan.frameCount(shot.duration(), fps);
         clock = new RecordingClock(client, fps);
         try {
             CaptureSize.begin(client, mode);
@@ -44,8 +41,11 @@ final class FrameSequence {
                 throw new IllegalArgumentException(png ? "PNG 最大像素预算 4096 × 2160" : "视频最大像素预算 8192 × 4320");
             Path root = client.gameDirectory.toPath().resolve(png?"director/frames":"director/movies");
             Files.createDirectories(root);
-            if (Files.getFileStore(root).getUsableSpace() < RESERVE + (png ? 4L * width * height * count : 0))
-                throw new IOException("可用空间不足，请缩短镜头或降低分辨率");
+            long required = ExportPlan.requiredBytes(png, width, height, count);
+            if (Files.getFileStore(root).getUsableSpace() < required)
+                throw new IOException("可用空间不足，预计至少需要 " + ((required + 1048575) >> 20) + " MiB");
+            // A second of uncompressed 4K PNG input may exceed the entire free-space reserve.
+            spaceCheckInterval = png ? Math.min(fps, (int)((64L << 20) / (4L * width * height))) : fps;
             String stamp = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS").format(LocalDateTime.now());
             folder = Files.createDirectory(root.resolve(shot.id() + "-" + stamp));
             Files.writeString(folder.resolve("sequence.txt"), "shot=" + shot.id() + "\nfps=" + fps + "\nframes=" + count
@@ -80,7 +80,7 @@ final class FrameSequence {
     boolean save(Minecraft client) throws IOException {
         if (!armed || client.screen != null || client.getOverlay() != null || client.isPaused()) return false;
         armed = false;
-        if (frame % fps == 0 && Files.getFileStore(folder).getUsableSpace() < RESERVE)
+        if (frame % spaceCheckInterval == 0 && Files.getFileStore(folder).getUsableSpace() < ExportPlan.RESERVE)
             throw new IOException("磁盘余量过低，已保留现有帧");
         if (client.getMainRenderTarget().width != width || client.getMainRenderTarget().height != height)
             throw new IOException("分辨率变化，已停止输出");
@@ -88,8 +88,10 @@ final class FrameSequence {
             CaptureSize.frame(client);
             movie.capture(client.getMainRenderTarget().getColorTextureId(),width,height);
         }
-        else images.submit(folder.resolve(String.format(Locale.ROOT, "%06d.png", frame)),
-                Screenshot.takeScreenshot(client.getMainRenderTarget()));
+        else {
+            images.awaitCapacity();
+            images.submit(folder.resolve(ExportPlan.pngName(frame)), Screenshot.takeScreenshot(client.getMainRenderTarget()));
+        }
         clock.submitted(frame + 1 < count);
         frame++;
         if (frame < count) return false;

@@ -4,6 +4,7 @@ sourceSets.main.java.srcDir('../common/src/main/java')
 sourceSets.main.resources.srcDir('../common/src/main/resources')
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 tasks.named('processResources') {
+    from('../LICENSE') { into 'META-INF' }
     inputs.property('mod_version', project.version)
     filesMatching('META-INF/*mods.toml') { expand(mod_version: project.version) }
 }
@@ -20,4 +21,28 @@ dependencies {
 }
 tasks.withType(JavaExec).matching { it.name == 'runClient' }.configureEach {
     maxHeapSize = providers.gradleProperty('clientHeap').orElse('2g').get()
+}
+
+// These regression programs run without a game window. Tracking uses the
+// loader's mapped Minecraft classes; native GPU and FFmpeg probes run separately.
+def regression = sourceSets.create('regression') {
+    java.srcDir('../tests')
+    java.exclude('GpuMovieTest.java', 'VideoPipeTest.java', 'LongVideoTest.java')
+    compileClasspath = sourceSets.main.output + sourceSets.main.compileClasspath
+    runtimeClasspath = output + compileClasspath
+}
+def reveal = file('../common/src/main/resources/assets/director/shots/reveal.json')
+[
+    'director.timeline.TimelineTest', 'director.PlaybackTest', 'director.EditorTest',
+    'director.script.ScriptBridgeTest', 'director.clock.FrameClockTest',
+    'director.capture.ExportPlanTest', 'director.replay.ReplayTapeTest',
+    'director.replay.ReplayMotionTest', 'director.TrackingTest'
+].each { entry ->
+    def run = tasks.register('verify' + entry.tokenize('.').last(), JavaExec) {
+        group = 'verification'
+        classpath = regression.runtimeClasspath
+        mainClass.set(entry)
+        if (entry == 'director.PlaybackTest') args reveal
+    }
+    tasks.named('check') { dependsOn run }
 }

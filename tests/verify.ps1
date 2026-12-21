@@ -13,9 +13,15 @@ if ($LASTEXITCODE -ne 0) { throw 'Playback test failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Editor test failed' }
 & java -cp $cp director.script.ScriptBridgeTest
 if ($LASTEXITCODE -ne 0) { throw 'Script test failed' }
-& javac -proc:none -encoding UTF-8 --release 17 -d $classes "$src/clock/FrameClock.java" "$src/replay/Tape.java" "$PSScriptRoot/FrameClockTest.java" "$PSScriptRoot/ReplayTapeTest.java"
-if ($LASTEXITCODE -ne 0) { throw 'Clock and tape compilation failed' }
-foreach($test in 'director.clock.FrameClockTest','director.replay.ReplayTapeTest') {
+$checks = @(
+    "$src/clock/FrameClock.java", "$PSScriptRoot/FrameClockTest.java"
+    "$src/capture/ExportPlan.java", "$PSScriptRoot/ExportPlanTest.java"
+    "$src/replay/Tape.java", "$PSScriptRoot/ReplayTapeTest.java"
+    "$src/replay/ReplayMotion.java", "$PSScriptRoot/ReplayMotionTest.java"
+)
+& javac -proc:none -encoding UTF-8 --release 17 -d $classes @checks
+if ($LASTEXITCODE -ne 0) { throw 'Clock, export and replay compilation failed' }
+foreach($test in 'director.clock.FrameClockTest','director.capture.ExportPlanTest','director.replay.ReplayTapeTest','director.replay.ReplayMotionTest') {
     & java -cp $classes $test
     if ($LASTEXITCODE -ne 0) { throw "$test failed" }
 }

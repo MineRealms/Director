@@ -71,7 +71,7 @@ final class ReplayScene implements AutoCloseable {
         int goal=(int)time;
         if(goal==cursor)return;
         seeking=goal<cursor||cursor<0||goal-cursor>Tape.PERIOD;
-        if(seeking)cursor=tape.base(goal)-1;
+        if(seeking)cursor=ReplayMotion.seekBase(tape,goal)-1;
         while(cursor<goal){
             var frame=tape.read(cursor+1);
             var data=Unpooled.wrappedBuffer(frame.bytes());
@@ -140,6 +140,7 @@ final class ReplayScene implements AutoCloseable {
         for(int n=in.readInt();n>0;n--){
             int id=in.readInt();
             boolean spawn=in.readBoolean();
+            var prior=spawn && frame.snapshot() && !seeking ? motion(actors.get(id)) : null;
             if(spawn)spawn(in,id);
             seen.add(id);
             int age=in.readInt();
@@ -148,7 +149,7 @@ final class ReplayScene implements AutoCloseable {
             float vx=in.readFloat(),vy=in.readFloat(),vz=in.readFloat();
             Entity actor=actors.get(id);
             if(actor==null)continue;
-            actor.setOldPosAndRot();
+            if(!spawn)actor.setOldPosAndRot();
             actor.tickCount=age;actor.setPos(x,y,z);actor.setYRot(ry);actor.setXRot(rx);
             actor.setDeltaMovement(vx,vy,vz);
             if(actor instanceof LivingEntity living){
@@ -157,7 +158,16 @@ final class ReplayScene implements AutoCloseable {
                 living.yHeadRot=head;living.yBodyRot=body;
             }
             if(spawn){
-                actor.setOldPosAndRot();
+                if(prior!=null && prior.continues(actor.getId(),actor.getUUID(),actor.getType(),age)){
+                    // Both renderers (xOld) and tracked cameras (xo) need the same endpoint.
+                    actor.xOld=actor.xo=prior.x();
+                    actor.yOld=actor.yo=prior.y();
+                    actor.zOld=actor.zo=prior.z();
+                    actor.yRotO=prior.yaw();actor.xRotO=prior.pitch();
+                    if(actor instanceof LivingEntity living){
+                        living.yHeadRotO=prior.head();living.yBodyRotO=prior.body();
+                    }
+                }else actor.setOldPosAndRot();
                 Protocol.add(stage,actor);
             }
         }
@@ -168,6 +178,12 @@ final class ReplayScene implements AutoCloseable {
         if(in.isReadable())throw new IOException("回放数据尾部异常");
     }
     private boolean seeking;
+    private static ReplayMotion<EntityType<?>> motion(Entity actor){
+        if(actor==null||actor.isRemoved())return null;
+        return new ReplayMotion<>(actor.getId(),actor.getUUID(),actor.getType(),actor.tickCount,
+            actor.getX(),actor.getY(),actor.getZ(),actor.getYRot(),actor.getXRot(),
+            actor.getYHeadRot(),actor instanceof LivingEntity living?living.yBodyRot:actor.getYRot());
+    }
     private void spawn(FriendlyByteBuf in,int id){
         if(actors.remove(id)!=null)stage.removeEntity(id,Entity.RemovalReason.DISCARDED);
         UUID uuid=in.readUUID();String type=in.readUtf();

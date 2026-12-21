@@ -12,7 +12,8 @@ public final class ScriptBridgeTest {
     public static void main(String[] args) throws Exception {
         submissions();
         watch();
-        System.out.println("Director script submissions and watch passed");
+        watchData();
+        System.out.println("Director script submissions, KubeJS and JSON watches passed");
     }
 
     private static void submissions() {
@@ -80,6 +81,29 @@ public final class ScriptBridgeTest {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
                     Files.delete(path);
                 }
+            }
+        }
+    }
+
+    private static void watchData() throws Exception {
+        var root = Files.createTempDirectory("director-data-watch");
+        var shots = Files.createDirectory(root.resolve("shots"));
+        try (var watch = new ScriptWatch(shots, ScriptWatch.Source.JSON)) {
+            Files.writeString(shots.resolve("other.js"), "ignored");
+            Files.writeString(Files.createDirectory(shots.resolve("nested")).resolve("shot.json"), "ignored");
+            expectQuiet(watch::poll);
+            var file = Files.writeString(shots.resolve("shot.json"), "first");
+            await(watch::poll);
+            Files.move(Files.writeString(shots.resolve("saving.tmp"), "second"), file,
+                    StandardCopyOption.REPLACE_EXISTING);
+            await(watch::poll);
+            Files.writeString(file, "second");
+            expectQuiet(watch::poll);
+            Files.delete(file);
+            await(watch::poll);
+        } finally {
+            try (var files = Files.walk(root)) {
+                for (Path path : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
             }
         }
     }

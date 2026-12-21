@@ -3,6 +3,7 @@ package director;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import director.script.ScriptWatch.Source;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -26,7 +27,8 @@ final class DirectorCommands {
                     + "pause  ·  resume  ·  seek <秒>  ·  speed <倍速>  ·  loop on|off  ·  stop\n"
                     + "data 重读 JSON  ·  export <镜头> <fps> PNG 序列\nmovie <镜头> <fps> [auto|gpu|hdr|preview|nvenc|cpu|qsv|amf|videotoolbox] 直接输出视频"
                     + "\nclock 时间控制  ·  track 跟拍  ·  replay 回放  ·  edit 剪辑台  ·  project 工程  ·  optics 画质"
-                    + (hasKube() ? "\nreload 重跑全部客户端脚本  ·  watch on|off 保存监听" : ""));
+                    + "\nwatch data 监听 JSON 镜头  ·  watch off 停止监听"
+                    + (hasKube() ? "\nreload 重跑全部客户端脚本  ·  watch on 监听 KubeJS 镜头" : ""));
             return 1;
         }));
         root.then(literal("list").executes(c -> attempt(() -> Studio.notify(
@@ -85,11 +87,17 @@ final class DirectorCommands {
         ProjectCommands.register(root);
         director.replay.ReplayCommands.register(root);
         director.capture.CaptureSize.register(root);
-        if (hasKube()) root.then(literal("reload").executes(c -> attempt(() -> refresh(true))));
+        var watcher = literal("watch").executes(c -> attempt(() -> Studio.notify(watchStatus())))
+                .then(literal("data").executes(c -> attempt(() -> watch(Source.JSON))))
+                .then(literal("off").executes(c -> attempt(Studio::stopWatching)));
+        if (hasKube()) {
+            root.then(literal("reload").executes(c -> attempt(() -> refresh(true))));
+            watcher.then(literal("on").executes(c -> attempt(() -> watch(Source.KUBEJS))));
+        }
+        root.then(watcher);
         for (boolean enabled : new boolean[]{true,false}) {
             String state = enabled ? "on" : "off";
             root.then(literal("loop").then(literal(state).executes(c -> attempt(() -> player.loop(enabled)))));
-            if (hasKube()) root.then(literal("watch").then(literal(state).executes(c -> attempt(() -> watch(enabled)))));
         }
         dispatcher.register(root);
     }

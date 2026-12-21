@@ -28,9 +28,11 @@ import static java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY;
 import static java.nio.file.StandardWatchEventKinds.OVERFLOW;
 
 public final class ScriptWatch implements AutoCloseable {
+    public enum Source { JSON, KUBEJS }
     private static final long QUIET_NANOS = TimeUnit.MILLISECONDS.toNanos(300);
 
     private final Path folder;
+    private final Source source;
     private final WatchService service;
     private final WatchKey parentKey;
     private final Thread worker;
@@ -41,6 +43,11 @@ public final class ScriptWatch implements AutoCloseable {
     private volatile boolean closed;
 
     public ScriptWatch(Path folder) throws IOException {
+        this(folder, Source.KUBEJS);
+    }
+
+    public ScriptWatch(Path folder, Source source) throws IOException {
+        this.source = java.util.Objects.requireNonNull(source);
         Path absolute = folder.toAbsolutePath().normalize();
         Path parent = absolute.getParent().toRealPath();
         this.folder = parent.resolve(absolute.getFileName());
@@ -56,10 +63,12 @@ public final class ScriptWatch implements AutoCloseable {
             }
             throw e;
         }
-        worker = new Thread(this::watch, "Director script watch");
+        worker = new Thread(this::watch, "Director watch " + source);
         worker.setDaemon(true);
         worker.start();
     }
+
+    public Source source() { return source; }
 
     public boolean poll() {
         if (closed) {
@@ -136,18 +145,21 @@ public final class ScriptWatch implements AutoCloseable {
             }
         }
         if (!key.reset() && key == parentKey) {
-            throw new IOException("The parent of the Director script folder is no longer available");
+            throw new IOException("The parent of the Director watch folder is no longer available");
         }
         return relevant;
     }
 
     private Map<Path, String> snapshot() throws IOException {
         var nextKeys = new HashSet<WatchKey>();
-        var scripts = new HashMap<Path, String>();
+        var files = new HashMap<Path, String>();
+        String suffix = source == Source.JSON ? ".json" : ".js";
         if (Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
             Files.walkFileTree(folder, new SimpleFileVisitor<>() {
                 @Override
                 public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attrs) throws IOException {
+                    // JSON shots are direct children only, matching ShotFiles.read().
+                    if (source == Source.JSON && !directory.equals(folder)) return FileVisitResult.SKIP_SUBTREE;
                     if (!directory.equals(directory.toRealPath())) {
                         return FileVisitResult.SKIP_SUBTREE;
                     }
@@ -159,8 +171,8 @@ public final class ScriptWatch implements AutoCloseable {
 
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                    if (attrs.isRegularFile() && file.getFileName().toString().endsWith(".js")) {
-                        scripts.put(folder.relativize(file), hash(file));
+                    if (attrs.isRegularFile() && file.getFileName().toString().endsWith(suffix)) {
+                        files.put(folder.relativize(file), hash(file));
                     }
                     return FileVisitResult.CONTINUE;
                 }
@@ -172,7 +184,7 @@ public final class ScriptWatch implements AutoCloseable {
             }
         }
         folderKeys = nextKeys;
-        return scripts;
+        return files;
     }
 
     private WatchKey register(Path directory) throws IOException {

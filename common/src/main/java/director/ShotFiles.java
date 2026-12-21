@@ -15,6 +15,8 @@ final class ShotFiles {
 
     ShotFiles(Path game) { folder = game.resolve("config/director/shots"); }
 
+    Path folder() { return folder; }
+
     static List<String> builtins() throws IOException {
         List<String> shots = new ArrayList<>();
         for (String id : List.of("reveal", "canopy")) {

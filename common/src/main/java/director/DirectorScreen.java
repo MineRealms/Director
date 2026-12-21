@@ -1,6 +1,7 @@
 package director;
 
 import director.timeline.Shot;
+import director.script.ScriptWatch.Source;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -108,10 +109,15 @@ final class DirectorScreen extends Screen {
             Studio.stop();
             selected = Studio.saveTake();
         }));
-        button(g,left+6*(bw+3),z,bw,mx,my,"重读","重读本地 JSON 镜头",false,() -> Studio.attempt(() -> Studio.refresh(false)));
+        button(g,left+6*(bw+3),z,bw,mx,my,"重读","重读 JSON · Shift 单击切换 JSON 监听",Studio.watchingData(),
+                () -> Studio.attempt(() -> {
+                    if (!hasShiftDown()) Studio.refresh(false);
+                    else if (Studio.watchingData()) Studio.stopWatching();
+                    else Studio.watch(Source.JSON);
+                }));
         button(g,left+7*(bw+3),z,length-7*(bw+3),mx,my,"剪辑","打开多轨剪辑台",false,ProjectCommands::panel);
         String status = "锚点 " + Studio.anchorName() + "   /   草稿 " + Studio.marks()
-                + "   /   " + (Studio.watching() ? "监听中" : "v" + player.revision());
+                + "   /   v" + player.revision() + "  " + Studio.watchStatus();
         String hint = Studio.marks() >= 2 ? "/director save <id>" : "Esc 收起   F9 停止";
         String caption = Studio.notice().isEmpty() ? (hover == null ? status : hover) : Studio.notice();
         draw(g,font.plainSubstrByWidth(caption, length-font.width(hint)-5),left,y+91,FAINT);

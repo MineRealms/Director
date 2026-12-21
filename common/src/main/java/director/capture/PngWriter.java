@@ -44,6 +44,20 @@ public final class PngWriter implements AutoCloseable {
         }
     }
 
+    /** The sole render-thread producer waits before allocating another screenshot. */
+    public void awaitCapacity() throws IOException {
+        try {
+            synchronized (lock) {
+                while (state == State.OPEN && outstanding == capacity) lock.wait();
+                if (state == State.CANCELLED) throw failure;
+                if (state != State.OPEN) throw new IOException("PNG 序列已结束");
+                if (Thread.interrupted()) throw new InterruptedException();
+            }
+        } catch (InterruptedException interrupted) {
+            throw abortOnInterrupt(interrupted);
+        }
+    }
+
     /** Takes ownership of the image, including when submission fails. */
     public void submit(Path path, NativeImage image) throws IOException {
         Objects.requireNonNull(image, "image");
@@ -53,17 +67,12 @@ public final class PngWriter implements AutoCloseable {
             if (image.getWidth() != width || image.getHeight() != height)
                 throw new IOException("PNG 画面尺寸已变更");
             synchronized (lock) {
-                while (state == State.OPEN && outstanding == capacity) lock.wait();
-                if (state == State.CANCELLED) throw failure;
-                if (state != State.OPEN) throw new IOException("PNG 序列已结束");
-                if (Thread.interrupted()) throw new InterruptedException();
+                awaitCapacity();
                 pending.addLast(new Frame(path, image));
                 outstanding++;
                 queued = true;
                 lock.notifyAll();
             }
-        } catch (InterruptedException interrupted) {
-            throw abortOnInterrupt(interrupted);
         } finally {
             if (!queued) image.close();
         }

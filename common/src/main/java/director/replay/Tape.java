@@ -16,6 +16,9 @@ final class Tape {
     private static final int VERSION=0x44525031;
     private static final int SIGNATURE=32;
     record Frame(int tick,boolean snapshot,byte[] bytes) {}
+    static final class QueueFull extends IOException {
+        QueueFull() { super("回放压缩速度不足，已保留已录片段"); }
+    }
     private record Index(long offset,int raw,int compressed,boolean snapshot) {}
 
     private static byte[] random(int size) {
@@ -69,7 +72,7 @@ final class Tape {
                 throw new IOException("回放达到上限，录制停止");
             if(!bytes.tryAcquire(data.length))throw new IOException("回放缓存已满");
             if(!queue.offer(new Frame(next,snapshot,data))){
-                bytes.release(data.length);throw new IOException("回放压缩速度不足，已保留已录片段");
+                bytes.release(data.length);throw new QueueFull();
             }
             next++;
         }

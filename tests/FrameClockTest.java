@@ -13,7 +13,8 @@ public final class FrameClockTest {
         int ticks = 0, previous = 0;
         f.endTick(); // Capture can start midway through a vanilla tick.
         check(!f.available());
-        for (int i=0; i<3600; i++) {
+        int frames = Math.max(3600, fps * 1800);
+        for (int i=0; i<frames; i++) {
             check(f.frame()==i);
             int target = 1 + (int)Math.floor(i * 20.0 / fps);
             check(Math.abs(f.partial() - (i * 20.0 / fps - target + 1)) < 1e-6);
@@ -42,7 +43,7 @@ public final class FrameClockTest {
             previous=ticks;
             f.submitted();
         }
-        check(f.consumed() == f.completed() && f.completed() == 1 + 3599*20/fps);
+        check(f.consumed() == f.completed() && f.completed() == 1 + (frames-1)*20/fps);
     }
 
     private static void threaded(int fps) throws Exception {
@@ -85,6 +86,6 @@ public final class FrameClockTest {
             try { new FrameClock(value); throw new AssertionError(); }
             catch (IllegalArgumentException expected) {}
         }
-        System.out.println("FrameClock: 216000 frame samples and 7 two-thread runs passed");
+        System.out.println("FrameClock: full-length exports at 1-60 fps and 7 two-thread runs passed");
     }
 }

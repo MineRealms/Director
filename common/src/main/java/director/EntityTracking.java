@@ -2,7 +2,6 @@ package director;
 
 import director.replay.ReplayEngine;
 import director.timeline.Shot;
-import java.lang.reflect.Method;
 import java.util.Comparator;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
@@ -16,7 +15,7 @@ import net.minecraft.world.phys.Vec3;
 /** Store IDs rather than holding an unloaded entity or a detached replay level alive. */
 final class EntityTracking {
     enum Mode { LOOK, FOLLOW, LOCK, RIDE, HULL }
-    private record Binding(Mode mode, int id, UUID uuid, Method hull) {}
+    private record Binding(Mode mode, int id, UUID uuid, VehicleCameras.Source hull) {}
     private static Binding binding;
     private EntityTracking() {}
 
@@ -56,7 +55,7 @@ final class EntityTracking {
         }
         Entity entity = world.getEntity(id);
         if (entity == null || entity.isRemoved()) throw new IllegalArgumentException("实体未加载  " + id);
-        Method hull = mode == Mode.HULL ? hullTransform(entity) : null;
+        VehicleCameras.Source hull = mode == Mode.HULL ? VehicleCameras.resolve(entity.getClass()) : null;
         binding = new Binding(mode, id, entity.getUUID(), hull);
         Studio.notify("已绑定  " + entity.getName().getString() + "  #" + id + "  " + mode);
     }
@@ -74,8 +73,8 @@ final class EntityTracking {
         float partial = TrackingTime.partial(Minecraft.getInstance());
         if (b.mode() == Mode.HULL) {
             try {
-                return hull(s, local -> (Vec3)b.hull().invoke(entity, local, partial));
-            } catch (ReflectiveOperationException error) {
+                return hull(s, b.hull().frame(entity, partial));
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
                 clear();
                 throw new IllegalStateException("船体坐标变换失败，已解除绑定", error);
             }
@@ -89,19 +88,6 @@ final class EntityTracking {
         return attached(s, origin, b.mode(), entity.getPosition(partial), entity.getBbHeight(), 0, 0);
     }
 
-    /** Optional IA bridge. Resolve only a loaded supported entity's public render API. */
-    private static Method hullTransform(Entity entity) {
-        for (Class<?> type=entity.getClass(); type!=null; type=type.getSuperclass()) {
-            if (!type.getName().equals("cn.minerealms.ImmersiveAstra.hv.HvRocketEntity")
-                    && !type.getName().equals("cn.minerealms.ImmersiveAstra.rocket.RocketEntity")) continue;
-            try {
-                Method transform=type.getMethod("renderLocalToWorld",Vec3.class,float.class);
-                if (transform.getReturnType()==Vec3.class) return transform;
-            } catch (NoSuchMethodException ignored) { break; }
-        }
-        throw new IllegalArgumentException("该实体没有支持的 IA 船体坐标接口，可改用 ride");
-    }
-
     interface LocalToWorld { Vec3 map(Vec3 local) throws ReflectiveOperationException; }
 
     static Shot.Sample hull(Shot.Sample shot, LocalToWorld transform) throws ReflectiveOperationException {
@@ -109,6 +95,9 @@ final class EntityTracking {
         Vec3 point = transform.map(new Vec3(shot.x(),shot.y(),shot.z()));
         Vec3 forward = transform.map(rotate(new Vec3(0,0,1),shot.yaw(),shot.pitch())).subtract(base).normalize();
         Vec3 up = transform.map(rotate(new Vec3(0,1,0),shot.yaw(),shot.pitch())).subtract(base).normalize();
+        if (!Double.isFinite(point.x) || !Double.isFinite(point.y) || !Double.isFinite(point.z)
+                || !(forward.cross(up).lengthSqr() > 1e-8))
+            throw new IllegalArgumentException("船体坐标无效或方向退化");
         return oriented(shot, point, forward, up, shot.yaw());
     }
 

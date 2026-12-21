@@ -25,9 +25,18 @@ public final class ReplayTapeTest {
         try{
             Path tape=root.resolve("launch.drp");
             try(var out=new Tape.Writer(tape)){
+                // This fixture feeds hundreds of ticks much faster than a 20 TPS client.
+                // Wait only on explicit backpressure, never on disk/codec failures.
+                long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(20);
                 for(int i=0;i<460;i++){
-                    out.submit(payload(i),i%Tape.PERIOD==0);
-                    TimeUnit.MILLISECONDS.sleep(i%Tape.PERIOD==0?75:1);
+                    byte[] data=payload(i);
+                    while(true){
+                        try{out.submit(data,i%Tape.PERIOD==0);break;}
+                        catch(Tape.QueueFull full){
+                            if(System.nanoTime()>=deadline)throw full;
+                            TimeUnit.MILLISECONDS.sleep(5);
+                        }
+                    }
                 }
                 if(Files.exists(tape))throw new AssertionError("Published before close");
             }

@@ -4,6 +4,7 @@ import director.camera.CameraRig;
 import director.replay.ReplayEngine;
 import director.script.ScriptBridge;
 import director.script.ScriptWatch;
+import director.script.ScriptWatch.Source;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -33,7 +34,10 @@ public final class Studio {
     private Studio() {}
     public static void init(boolean loaded) { kube = loaded; }
     static boolean hasKube() { return kube; }
-    static boolean watching() { return watch != null; }
+    static boolean watchingData() { return watch != null && watch.source() == Source.JSON; }
+    static String watchStatus() {
+        return watch == null ? "未监听" : watchingData() ? "JSON 监听中" : "KubeJS 监听中";
+    }
     public static boolean recording() { return capture != null; }
     public static boolean crossedEdit() { return player.crossedEdit(); }
     public static boolean capturePaused() { return recording() && player.paused(); }
@@ -125,13 +129,21 @@ public final class Studio {
         notify("已加载 " + player.ids().size() + " 个镜头  ·  v" + player.revision());
     }
 
-    static void watch(boolean on) throws IOException {
+    static void watch(Source source) throws IOException {
         closeWatch();
-        if (!on) { notify("已停止监听"); return; }
-        if (!kube) throw new IllegalStateException("监听脚本需要安装 KubeJS");
-        Files.createDirectories(scriptDir());
-        watch = new ScriptWatch(scriptDir());
-        notify("监听已开启。保存导演脚本将重跑全部 KubeJS 客户端脚本，退出世界后关闭。");
+        if (source == Source.KUBEJS && !kube) throw new IllegalStateException("监听脚本需要安装 KubeJS");
+        Path folder = source == Source.JSON ? files.folder() : scriptDir();
+        Files.createDirectories(folder);
+        watch = new ScriptWatch(folder, source);
+        // Pick up edits made before enabling data watch. Script execution stays opt-in.
+        dirty = source == Source.JSON;
+        notify(watchingData() ? "正在监听 config/director/shots/ 下的 JSON 镜头"
+                : "保存导演脚本将重跑全部 KubeJS 客户端脚本，退出世界后关闭。");
+    }
+
+    static void stopWatching() {
+        closeWatch();
+        notify("已停止监听");
     }
 
     private static void closeWatch() {
@@ -158,7 +170,8 @@ public final class Studio {
         }
         if (dirty && capture == null && mc().getOverlay() == null) {
             dirty = false;
-            attempt(() -> refresh(true));
+            boolean withScripts = watch.source() == Source.KUBEJS;
+            attempt(() -> refresh(withScripts));
         }
     }
 
