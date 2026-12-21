@@ -1,12 +1,38 @@
 """Package both loader jars from Gradle, check the JNI resources, and hash each archive."""
 from pathlib import Path
-import hashlib, re, zipfile
+import hashlib, re, struct, zipfile
 base=Path(__file__).resolve().parents[1]
 version=re.search(r"version = '([^']+)'",(base/'gradle/shared.gradle').read_text()).group(1)
 out=base/'dist'/version
 out.mkdir(parents=True,exist_ok=True)
 docs=['LICENSE','README.md','ROADMAP.md','CLOCK.md','EDITOR.md','GPU.md','REPLAY.md','RESEARCH.md']
 def digest(path):return hashlib.sha256(path.read_bytes()).hexdigest()
+def verify_native(z):
+    root = 'director/native/'
+    entries = set()
+    for os_name, prefix, extension in [('windows','','dll'),('linux','lib','so'),('macos','lib','dylib')]:
+        for arch in ['x86_64','aarch64']:
+            arm = arch=='aarch64'
+            modules = {'resolve':['NativeResolve_half']}
+            if os_name=='linux' or (os_name=='windows' and not arm):
+                modules['nv']=['NativeEncoder_'+op for op in ('open','encode','destroy')]
+            for module, methods in modules.items():
+                key = f'{root}{os_name}-{arch}/{prefix}director_{module}.{extension}'
+                data = z.read(key)
+                assert data==(base/'common/src/main/resources'/key).read_bytes(), key
+                if extension=='dll':
+                    offset=struct.unpack_from('<I',data,60)[0]
+                    assert data[:2]==b'MZ' and data[offset:offset+4]==b'PE\0\0', key
+                    assert struct.unpack_from('<H',data,offset+4)[0]==(0xaa64 if arm else 0x8664), key
+                elif extension=='so':
+                    assert data[:6]==b'\x7fELF\x02\x01', key
+                    assert struct.unpack_from('<H',data,18)[0]==(183 if arm else 62), key
+                else:
+                    assert struct.unpack_from('<II',data)==(0xfeedfacf,0x100000c if arm else 0x1000007), key
+                for method in methods:
+                    assert ('Java_director_capture_'+method).encode() in data, key
+                entries.add(key)
+    assert {k for k in z.namelist() if k.startswith(root) and not k.endswith('/')}==entries
 def write_bundle(path,entries):
     with zipfile.ZipFile(path,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as z:
         for loc,p in sorted(entries.items()):
@@ -30,12 +56,8 @@ for loader in ('forge','neo'):
                     'director/capture/GpuMovie.class','director/VehicleCamera.class','director/capture/ExportPlan.class',
                     'director/replay/ReplayMotion.class']:
             assert key in z.namelist()
-        for key in ['yuv.comp','native/windows-x86_64/director_nv.dll','native/linux-x86_64/libdirector_nv.so']:
-            data=z.read('director/'+key)
-            assert data==(base/'common/src/main/resources/director'/key).read_bytes()
-            if key.startswith('native/'):
-                for op in ['open','encode','destroy']:
-                    assert ('Java_director_capture_NativeEncoder_'+op).encode() in data
+        assert z.read('director/yuv.comp')==(base/'common/src/main/resources/director/yuv.comp').read_bytes()
+        verify_native(z)
     binaries[jar.name]=jar
 src['research/verify.ps1']=base/'research/verify.ps1'
 for part in ('forge/src','neo/src','common/src','gradle','tests','tools','native',

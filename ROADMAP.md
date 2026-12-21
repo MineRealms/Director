@@ -22,6 +22,12 @@
 3. **机载**：跟拍支持的火箭，依次检查静止、起飞、横滚、目标卸载。对比舱壁固定点与机位的距离。NeoForge 的普通 `RocketEntity` 和分级 `FlightRocket` 分开记录结果；后者需独立适配。
 4. **热重载**：不安装 KubeJS，预览本地 JSON 并停在第 6 秒。开启数据监听，修改半径、写入错误 JSON、修复后再保存，检查游标和错误回退。开启导出后再改镜头，确认本次成片保持原轨迹。安装 KubeJS 后重试，确认数据模式不会重跑客户端脚本。
 
+## 第二批：跨平台录制
+
+[编码器与原生库矩阵](GPU.md) 列出支持目标和实际测试范围。通用 4× 超采样覆盖 Windows、Linux 和 macOS 的 x86-64、ARM64 JVM。Apple M 使用 VideoToolbox；Radeon 在 Windows 优先 AMF，在 Linux 优先 VA-API。两者都经显存回读。CUDA 显存直编新增 Linux ARM64 构建目标。
+
+验收时用同一台机器分别执行指定硬件模式和 `auto`，保存 `video.mp4.stats` 与 `video.mp4.probe.log`，核对实际编码器。对比 `ssaa off` 和 `ssaa 4x` 的输出尺寸、画面方向、帧序与等待时间。指定模式失败时应报错，自动模式可回退。优先补测 Apple M、Windows Radeon、Linux Radeon 和 Linux ARM64 NVIDIA。
+
 ## 后续工作与验收标准
 
 以下为规划，尚未作为本批功能交付。按依赖顺序推进，避免把多个高风险改动放在同一次实机排查中。

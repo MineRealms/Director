@@ -18,6 +18,10 @@ final class VideoPipe implements AutoCloseable {
     long written, ioNs, waitNs;
 
     VideoPipe(Path output, int width, int height, int fps, String mode) throws IOException {
+        this(output,width,height,fps,mode,"","");
+    }
+
+    VideoPipe(Path output, int width, int height, int fps, String mode, String vendor, String renderer) throws IOException {
         file = output.toAbsolutePath();
         Files.createDirectories(file.getParent());
         if (Files.exists(file)) throw new FileAlreadyExistsException(file.toString());
@@ -32,14 +36,13 @@ final class VideoPipe implements AutoCloseable {
         String exe = System.getProperty("director.ffmpeg","ffmpeg");
         String dims = width + "x" + height;
         boolean preview = mode.equals("preview");
-        encoder = choose(exe, mode, dims, fps);
-        var cmd = begin(exe);
+        List<String> options = candidates(mode,System.getProperty("os.name",""),vendor+" "+renderer);
+        String device = options.contains("vaapi") ? vaapiDevice() : "";
+        encoder = choose(exe, options, dims, fps, preview, device);
+        var cmd = begin(exe,encoder,device);
         Collections.addAll(cmd, "-n","-f","rawvideo","-pixel_format","rgba","-video_size",dims,
-                "-framerate",Integer.toString(fps),"-i","pipe:0","-an","-vf",
-                "vflip,scale=" + (preview ? "min(1280\\,iw):-2:" : "") +
-                "in_range=full:out_range=limited:out_color_matrix=bt709,pad=ceil(iw/2)*2:ceil(ih/2)*2,format=nv12",
-                "-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709","-g",Integer.toString(fps*2));
-        cmd.addAll(settings(encoder,preview));
+                "-framerate",Integer.toString(fps),"-i","pipe:0");
+        outputOptions(cmd,encoder,preview,fps);
         // Fragmented MP4 avoids a second full copy for faststart.
         Collections.addAll(cmd, "-movflags","+frag_keyframe+empty_moov+default_base_moof",temp.toString());
         process = new ProcessBuilder(cmd).redirectError(log.toFile()).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
@@ -48,8 +51,56 @@ final class VideoPipe implements AutoCloseable {
         writer.start();
     }
 
-    private static List<String> begin(String exe) {
-        return new ArrayList<>(List.of(exe,"-hide_banner","-nostdin","-loglevel","error"));
+    static List<String> candidates(String mode, String os, String adapter) {
+        if (!mode.equals("auto") && !mode.equals("preview")) return List.of(mode);
+        os=os.toLowerCase(Locale.ROOT);
+        adapter=adapter.toLowerCase(Locale.ROOT);
+        if(os.startsWith("mac") || os.startsWith("darwin")) return List.of("videotoolbox","cpu");
+        boolean linux=os.startsWith("linux");
+        if(!linux && !os.startsWith("windows")) return List.of("cpu");
+        var order=new LinkedHashSet<String>();
+        if(adapter.contains("amd") || adapter.contains("radeon") || adapter.contains("ati technologies")) {
+            if(linux) order.add("vaapi");
+            order.add("amf");
+        } else if(adapter.contains("intel")) order.add("qsv");
+        order.add("nvenc");
+        order.add("qsv");
+        if(linux) order.add("vaapi");
+        order.add("amf");
+        order.add("cpu");
+        return List.copyOf(order);
+    }
+
+    private static String vaapiDevice() {
+        String configured=System.getProperty("director.vaapiDevice","");
+        if(!configured.isBlank()) return configured;
+        // On hybrid Linux machines a Radeon need not be renderD128.
+        try(var nodes=Files.list(Path.of("/dev/dri"))) {
+            var devices=nodes.filter(p->p.getFileName().toString().matches("renderD[0-9]+"))
+                    .filter(p->Files.isReadable(p) && Files.isWritable(p)).sorted().toList();
+            for(Path node:devices) {
+                var vendor=Path.of("/sys/class/drm",node.getFileName().toString(),"device/vendor");
+                try { if(Files.readString(vendor).strip().equalsIgnoreCase("0x1002")) return node.toString(); }
+                catch(IOException ignored) { }
+            }
+            if(!devices.isEmpty()) return devices.get(0).toString();
+        } catch(IOException | UncheckedIOException ignored) { }
+        return "/dev/dri/renderD128";
+    }
+
+    static List<String> begin(String exe, String codec, String device) {
+        var command=new ArrayList<>(List.of(exe,"-hide_banner","-nostdin","-loglevel","error"));
+        if(codec.equals("vaapi")) Collections.addAll(command,"-vaapi_device",device);
+        return command;
+    }
+
+    static void outputOptions(List<String> cmd, String codec, boolean preview, int fps) {
+        String filters="vflip,scale=" + (preview ? "min(1280\\,iw):-2:" : "") +
+                "in_range=full:out_range=limited:out_color_matrix=bt709,pad=ceil(iw/2)*2:ceil(ih/2)*2,format=nv12";
+        if(codec.equals("vaapi")) filters+=",hwupload";
+        Collections.addAll(cmd,"-an","-vf",filters,"-colorspace","bt709","-color_primaries","bt709",
+                "-color_trc","bt709","-g",Integer.toString(fps*2));
+        cmd.addAll(settings(codec,preview));
     }
 
     private static List<String> settings(String encoder, boolean preview) {
@@ -57,33 +108,35 @@ final class VideoPipe implements AutoCloseable {
             case "nvenc" -> List.of("-c:v","h264_nvenc","-preset",preview?"p2":"p5","-rc","vbr","-cq",preview?"23":"16","-b:v","0");
             case "qsv" -> List.of("-c:v","h264_qsv","-global_quality",preview?"24":"17");
             case "amf" -> List.of("-c:v","h264_amf","-quality",preview?"speed":"quality","-b:v",preview?"8M":"35M");
-            case "videotoolbox" -> List.of("-c:v","h264_videotoolbox","-b:v",preview?"8M":"35M");
+            case "vaapi" -> List.of("-c:v","h264_vaapi","-b:v",preview?"8M":"35M");
+            case "videotoolbox" -> List.of("-c:v","h264_videotoolbox","-allow_sw","0","-b:v",preview?"8M":"35M");
             case "cpu" -> List.of("-c:v","libx264","-preset",preview?"ultrafast":"veryfast","-crf",preview?"22":"15","-threads","4");
             default -> throw new IllegalArgumentException("Unknown video encoder " + encoder);
         };
     }
 
-    private String choose(String exe,String mode,String dims,int fps) throws IOException {
-        boolean auto = mode.equals("auto") || mode.equals("preview");
-        String os=System.getProperty("os.name","").toLowerCase(Locale.ROOT);
-        List<String> candidates = !auto ? List.of(mode)
-                : os.contains("mac") ? List.of("videotoolbox","cpu")
-                : os.contains("win") ? List.of("nvenc","qsv","amf","cpu") : List.of("nvenc","qsv","cpu");
+    private String choose(String exe,List<String> candidates,String dims,int fps,boolean preview,String device) throws IOException {
+        Path probes=file.resolveSibling(file.getFileName()+".probe.log");
         for (String codec:candidates) {
-            var test=begin(exe);
-            Collections.addAll(test,"-f","lavfi","-i","color=s="+dims+":r="+fps,"-frames:v","2","-pix_fmt","nv12");
-            test.addAll(settings(codec,mode.equals("preview")));
+            var test=begin(exe,codec,device);
+            Collections.addAll(test,"-f","lavfi","-i","nullsrc=s="+dims+":r="+fps+",format=rgba","-frames:v","2");
+            outputOptions(test,codec,preview,fps);
             Collections.addAll(test,"-f","null","-");
-            Process probe = new ProcessBuilder(test).redirectError(log.toFile()).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+            Files.writeString(probes,"\n["+codec+"] "+(codec.equals("vaapi")?device:"")+"\n",
+                    StandardOpenOption.CREATE,StandardOpenOption.APPEND);
+            Process probe = new ProcessBuilder(test).redirectError(ProcessBuilder.Redirect.appendTo(probes.toFile()))
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
             try {
-                if (probe.waitFor(5,TimeUnit.SECONDS) && probe.exitValue()==0) return codec;
+                if (!probe.waitFor(5,TimeUnit.SECONDS)) {
+                    Files.writeString(probes,"Timeout after 5s\n",StandardOpenOption.APPEND);
+                } else if (probe.exitValue()==0) return codec;
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt(); throw new IOException(interrupted);
             } finally {
                 if (probe.isAlive()) probe.destroyForcibly();
             }
         }
-        throw new IOException("编码器不可用，详见 " + log);
+        throw new IOException("编码器不可用，详见 " + probes);
     }
 
     private void writeLoop() {

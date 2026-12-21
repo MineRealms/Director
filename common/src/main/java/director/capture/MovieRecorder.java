@@ -11,6 +11,7 @@ import org.lwjgl.system.MemoryUtil;
 public final class MovieRecorder implements AutoCloseable {
     private final VideoPipe pipe;
     private final GpuMovie gpu;
+    private final NativeResolve resolve;
     private final Path file;
     private final int size, width, height;
     private final int[] ring;
@@ -37,11 +38,14 @@ public final class MovieRecorder implements AutoCloseable {
             }
         }
         gpu=selected;
-        if(gpu!=null){ring=new int[0];pipe=null;return;}
-        if(GpuMovie.supersample!=1 || GpuMovie.aperture>0 || GpuMovie.shutter>0)
-            throw new IOException("启用超采样、景深或运动模糊时需要 GPU 互操作，使用 /director optics reset 可恢复默认");
-        if((long)width*height>4096L*2160)throw new IOException("回读模式上限为 4096 × 2160");
-        pipe=new VideoPipe(file,width,height,fps,mode);
+        if(gpu!=null){ring=new int[0];pipe=null;resolve=null;return;}
+        if(GpuMovie.aperture>0 || GpuMovie.shutter>0)
+            throw new IOException("景深和运动模糊需要 NVIDIA 显存直编，使用 /director optics reset 可恢复默认");
+        int scale=GpuMovie.supersample;
+        if((long)width*height>4096L*2160*scale*scale)throw new IOException("回读模式输出上限为 4096 × 2160");
+        resolve=scale==2?new NativeResolve(width,height):null;
+        pipe=new VideoPipe(file,width/scale,height/scale,fps,mode,
+                GL11.glGetString(GL11.GL_VENDOR),GL11.glGetString(GL11.GL_RENDERER));
         ring=new int[Boolean.getBoolean("director.syncRead") ? 0 : size>16*1024*1024 ? 2 : 3];
         int old=GL11.glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING);
         try {
@@ -87,7 +91,7 @@ public final class MovieRecorder implements AutoCloseable {
                 GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER,0);
                 GL11.glGetTexImage(GL11.GL_TEXTURE_2D,0,GL11.GL_RGBA,GL11.GL_UNSIGNED_BYTE,sync);
                 byte[] bytes=pipe.acquire();
-                sync.get(0,bytes);
+                copy(sync,bytes);
                 pipe.submit(bytes);
                 consumed++;
             } else {
@@ -106,6 +110,11 @@ public final class MovieRecorder implements AutoCloseable {
         }
     }
 
+    private void copy(ByteBuffer source, byte[] output) throws IOException {
+        if(resolve==null) source.get(0,output);
+        else resolve.copy(source,output);
+    }
+
     private void drain() throws IOException {
         byte[] bytes=pipe.acquire();
         long t=System.nanoTime();
@@ -113,7 +122,7 @@ public final class MovieRecorder implements AutoCloseable {
         ByteBuffer map=GL15.glMapBuffer(GL21.GL_PIXEL_PACK_BUFFER,GL15.GL_READ_ONLY,size,null);
         if(map==null) throw new IOException("像素缓冲区映射失败");
         boolean valid;
-        try { map.get(bytes); }
+        try { copy(map,bytes); }
         finally { valid=GL15.glUnmapBuffer(GL21.GL_PIXEL_PACK_BUFFER); }
         if(!valid) throw new IOException("读取画面时缓冲区失效");
         copyNs+=System.nanoTime()-t;
@@ -131,6 +140,8 @@ public final class MovieRecorder implements AutoCloseable {
             double scale=1e-6 / Math.max(1,issued);
             String stats=String.format(Locale.ROOT,"encoder=%s%nframes=%d%npbos=%d%nseconds=%.3f%nreadMs=%.3f%nmapCopyMs=%.3f%nwriterMs=%.3f%nqueueWaitMs=%.3f%n",
                     encoder(),issued,ring.length,(System.nanoTime()-start)/1e9,readNs*scale,copyNs*scale,pipe.ioNs*scale,pipe.waitNs*scale);
+            stats+="input="+width+"x"+height+"\nssaa="+(resolve==null?"off":"native-4x")
+                    +"\nrawReadbackBytes="+(long)size*issued+"\n";
             Files.writeString(file.resolveSibling(file.getFileName()+".stats"),stats);
         } finally {
             GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER,old);

@@ -11,7 +11,7 @@
 - [固定时钟和实体跟拍](CLOCK.md) 可以按输出帧率推进单人世界，也能绑定移动的飞船。
 - [离线回放](REPLAY.md) 记录周围区块与实体变化，支持倒退、定位和换机位重拍。
 - [四轨相机剪辑台](EDITOR.md) 从 F8 进入，支持拖放、剪裁、变速、过渡及保存工程。
-- [GPU 录制与画质设置](GPU.md) 介绍 NVIDIA 显存直编、4K、超采样、景深、快门和 10 位 PQ 输出。
+- [GPU 录制与画质设置](GPU.md) 介绍 Apple、AMD、Intel、NVIDIA 的编码选择，跨平台超采样与 NVIDIA 显存直编。
 
 ## 安装
 
@@ -104,7 +104,7 @@ MP4 会预留 512 MiB 磁盘余量，并按每秒输出时长复查；实际文�
 | `auto` 或省略 | 优先尝试 NVIDIA 显存直编，初始化失败后使用 FFmpeg 选取可用编码器 |
 | `gpu`、`hdr` | 强制使用原生显存直编，分别输出 8 位 H.264、10 位 HEVC PQ |
 | `preview` | 输出宽度最多 1280 的低成本样片，游戏仍按窗口尺寸渲染 |
-| `nvenc`、`qsv`、`amf`、`videotoolbox` | 分别指定 NVIDIA、Intel、AMD 和 Apple 的编码器。指定模式失败会报错 |
+| `nvenc`、`qsv`、`amf`、`vaapi`、`videotoolbox` | 分别指定 NVIDIA、Intel、AMD AMF、Linux VA-API 和 Apple VideoToolbox 硬编。指定模式失败会报错 |
 | `cpu` | 使用 libx264 |
 
 在兼容回读路径中，渲染线程通过 [OpenGL 像素缓冲区](https://wikis.khronos.org/opengl/Pixel_Buffer_Objects) 延后读取颜色附件，后台线程把 RGBA 画面交给 [FFmpeg rawvideo](https://ffmpeg.org/ffmpeg-formats.html#rawvideo) 管道。翻转、色彩转换和编码直接衔接，不会先落盘数千张 PNG。显存到内存的回读仍然存在。编码跟不上时等待空闲缓冲，避免无限积压。使用 [NVENC](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.1/ffmpeg-with-nvidia-gpu/) 时还要检查 FFmpeg 和显卡驱动支持的接口版本。
@@ -151,7 +151,7 @@ MP4 会预留 512 MiB 磁盘余量，并按每秒输出时长复查；实际文�
 
 发行文件位于各自的 `build/libs/`。Forge 使用不带 `-unobfuscated` 后缀的 JAR。KubeJS 仅参与编译，可通过 `-PkubeJar=<本地 JAR 绝对路径>` 替换 Maven 坐标。用 `runClient` 启动开发环境，`-PdevMods=<目录>` 可以挂载开发用模组，Forge 需使用已经映射到开发命名的依赖。
 
-`check` 在各加载器的映射类路径上跑九组无窗口回归，包含载具跟踪。仅测试独立逻辑时可用 `./tests/verify.ps1 -Gson <gson-2.10.1.jar 的绝对路径>`。另有可选的长视频测试，需要 FFmpeg 和 ffprobe，输出目录每次使用新名称：
+`check` 在各加载器的映射类路径上跑十组无窗口回归，包含载具跟踪、当前平台的 JNI 超采样与编码器选择。仅测试独立逻辑时可用 `./tests/verify.ps1 -Gson <gson-2.10.1.jar 的绝对路径>`。另有可选的长视频测试，需要 FFmpeg 和 ffprobe，输出目录每次使用新名称：
 
 ```powershell
 javac --release 17 -encoding UTF-8 -d build/tests/long-export common/src/main/java/director/capture/ExportPlan.java common/src/main/java/director/capture/VideoPipe.java tests/LongVideoTest.java

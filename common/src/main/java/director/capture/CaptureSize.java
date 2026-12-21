@@ -48,7 +48,9 @@ public final class CaptureSize {
         int h=(targetH==0?mc.getMainRenderTarget().height:targetH)*aa;
         int limit=GL11.glGetInteger(GL11.GL_MAX_TEXTURE_SIZE);
         if(w>limit||h>limit||w>8192||h>4320||w<2||h<2)throw new IOException("录制尺寸超过显卡或 8192 × 4320 限制");
-        if((aa>1||shutter>0||aperture>0)&&!mode.equals("gpu")&&!mode.equals("auto")&&!mode.equals("hdr"))
+        if(aa>1 && mode.equals("png"))
+            throw new IOException("4× SSAA 仅支持视频，导出 PNG 前请用 /director optics ssaa off");
+        if((shutter>0||aperture>0)&&!mode.equals("gpu")&&!mode.equals("auto")&&!mode.equals("hdr"))
             throw new IOException("请用 movie gpu 或 hdr 录制，或先 /director optics reset");
         recording=true;
         GpuMovie.supersample=aa;GpuMovie.focus=focus;GpuMovie.aperture=aperture;GpuMovie.shutter=shutter/360;
