@@ -12,6 +12,7 @@ public final class ScriptBridgeTest {
     public static void main(String[] args) throws Exception {
         submissions();
         actors();
+        overlays();
         watch();
         watchData();
         System.out.println("Director script submissions, KubeJS and JSON watches passed");
@@ -49,6 +50,29 @@ public final class ScriptBridgeTest {
             transaction.binding().submit("{\"id\":\"recovered\"}");
         }, () -> null);
         require(result.equals(List.of("{\"id\":\"recovered\"}")), "clean recovery with stale binding");
+    }
+
+    private static void overlays() {
+        var opened = new java.util.ArrayList<String>();
+        var scripts = new ScriptSubmissions(opened::add);
+        var initial = scripts.binding();
+        var published = scripts.collect(() -> {
+            initial.registerGui("old",Object::new);
+            initial.overlay("old",2,"{}");
+            var current = scripts.binding();
+            current.registerGui("demo",() -> "new screen");
+            current.overlay("take",1,"{}");
+            fails("客户端事件",() -> current.openGui("demo"));
+        },() -> null);
+        require(opened.isEmpty() && published.guis().size()==1 && published.overlays().size()==1,"stale GUI binding");
+        require(published.guis().get("demo").get().equals("new screen"),"GUI factory");
+        require(published.overlays().get(0).shot().equals("take"),"keyframe annotation");
+        initial.openGui("demo");
+        require(opened.equals(List.of("demo")),"open from a client event");
+        fails("重复",() -> scripts.collect(() -> {
+            scripts.binding().registerGui("demo",Object::new);
+            scripts.binding().registerGui("demo",Object::new);
+        },() -> null));
     }
 
     private static void actors() {

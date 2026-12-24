@@ -19,6 +19,8 @@ if (-not $Gson) {
 $gsonPath = (Resolve-Path -LiteralPath $Gson).Path
 $sources = @(
     Join-Path $director 'common/src/main/java/director/timeline/Shot.java'
+    Join-Path $director 'common/src/main/java/director/timeline/Overlay.java'
+    Join-Path $director 'common/src/main/java/director/timeline/OverlayJson.java'
     Join-Path $director 'common/src/main/java/director/timeline/ShotJson.java'
     Join-Path $PSScriptRoot 'TimelineTest.java'
 )

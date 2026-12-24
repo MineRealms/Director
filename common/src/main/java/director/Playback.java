@@ -1,6 +1,7 @@
 package director;
 
 import director.timeline.Shot;
+import director.timeline.Overlay;
 import director.editor.EditProject;
 import director.editor.ProjectFiles;
 import java.util.*;
@@ -97,12 +98,18 @@ public final class Playback {
     }
 
     public void publish(Collection<String> documents, long now) {
+        publish(documents,now,List.of());
+    }
+
+    public void publish(Collection<String> documents, long now, List<Overlay.Attachment> overlays) {
         var next = new TreeMap<String, Shot>();
         for (var json : documents) {
-            var shot = Shot.parse(json);
+            var shot = Shot.parse(json,overlays);
             if (next.putIfAbsent(shot.id(), shot) != null)
                 throw new IllegalArgumentException("镜头编号重复  " + shot.id());
         }
+        for (var cue : overlays) if (!next.containsKey(cue.shot()))
+            throw new IllegalArgumentException("标注引用未知镜头  "+cue.shot());
         if (next.isEmpty()) throw new IllegalArgumentException("未找到镜头");
         var inputs = Collections.unmodifiableMap(next);
         var compiled = assemble(inputs,project);

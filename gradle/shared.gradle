@@ -1,5 +1,5 @@
 group = 'cn.minerealms.director'
-version = '0.2.0'
+version = '0.3.0'
 sourceSets.main.java.srcDir('../common/src/main/java')
 sourceSets.main.resources.srcDir('../common/src/main/resources')
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
@@ -34,7 +34,7 @@ def regression = sourceSets.create('regression') {
 }
 def reveal = file('../common/src/main/resources/assets/director/shots/reveal.json')
 [
-    'director.timeline.TimelineTest', 'director.PlaybackTest', 'director.EditorTest',
+    'director.timeline.TimelineTest', 'director.timeline.OverlayTest', 'director.PlaybackTest', 'director.EditorTest',
     'director.script.ScriptBridgeTest', 'director.clock.FrameClockTest',
     'director.capture.ExportPlanTest', 'director.capture.CapturePlatformTest', 'director.replay.ReplayTapeTest',
     'director.replay.ReplayMotionTest', 'director.TrackingTest',

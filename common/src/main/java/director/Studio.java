@@ -28,6 +28,8 @@ public final class Studio {
     private static boolean savedHud;
     private static List<String> scripts = List.of();
     static Map<String, ActorScript.Scene> scenes = Map.of();
+    static final director.overlay.OverlayRenderer overlay = new director.overlay.OverlayRenderer();
+    private static List<director.timeline.Overlay.Attachment> cues = List.of();
     private static List<String> data = List.of();
     private static boolean dirty;
     private static FrameSequence capture;
@@ -102,7 +104,10 @@ public final class Studio {
         ActorStage.stop();
         director.actors.ActorPlayer.clearProfiles();
         scenes=Map.of();
+        cues=List.of();
         stop();
+        overlay.reload(Map.of());
+        overlay.clearGrabs();
         EntityTracking.clear();
         closeWatch();
         anchors.clear();
@@ -124,11 +129,16 @@ public final class Studio {
             var freshData = files.read();
             var published = withScripts ? ScriptBridge.reload() : null;
             var freshScripts = withScripts ? published.shots() : scripts;
-            if (withScripts && freshScripts.isEmpty() && published.scenes().isEmpty())
-                throw new IllegalStateException("未收到镜头或场景，保留旧版本。请检查 Director.submit 或 Director.scene");
+            if (withScripts && freshScripts.isEmpty() && published.scenes().isEmpty()
+                    && published.overlays().isEmpty() && published.guis().isEmpty())
+                throw new IllegalStateException("未收到镜头、场景、标注或 GUI，保留旧版本");
             var all = new ArrayList<>(freshData);
             all.addAll(freshScripts);
-            player.publish(all, System.nanoTime());
+            var nextCues = withScripts ? published.overlays() : cues;
+            player.publish(all, System.nanoTime(),nextCues);
+            cues = nextCues;
+            if (withScripts) overlay.reload(published.guis());
+            else overlay.release();
             data = freshData;
             scripts = freshScripts;
             if(withScripts) scenes=published.scenes();
@@ -253,6 +263,7 @@ public final class Studio {
         }
         if (player.active() != null) mc().options.hideGui = savedHud;
         player.stop();
+        overlay.release();
         origin = null;
         CameraRig.clear();
     }
@@ -315,10 +326,36 @@ public final class Studio {
         capture = job;
     }
 
-    public static void afterRender() {
-        if (capture == null) return;
+    public static void openGui(String id) {
+        mc().tell(() -> attempt(() -> {
+            if (recording()) throw new IllegalStateException("录制中不能打开交互界面，请使用镜头 GUI 叠加层");
+            if (mc().screen!=null) throw new IllegalStateException("请先关闭当前界面");
+            mc().setScreen(overlay.create(mc(),id));
+        }));
+    }
+
+    /** Draw below F8 controls so a paused playhead shows the actual composition. */
+    static void panelPreview(net.minecraft.client.gui.GuiGraphics graphics) {
+        if (player.active()==null || mc().getOverlay()!=null || director.overlay.OverlayRenderer.canvas()!=null) return;
         try {
-            if (capture.save(mc())) completed();
+            graphics.flush();
+            overlay.render(mc(),player.active().overlays(player.time()),origin);
+        } catch (RuntimeException | LinkageError failure) {
+            stop();
+            notify("§c"+reason(failure));
+        }
+    }
+
+    public static void afterRender() {
+        try {
+            if (mc().player!=null && !recording() && !(mc().screen instanceof DirectorScreen)
+                    && !(mc().screen instanceof EditScreen)) {
+                String grab = overlay.grab(mc());
+                if (grab!=null) notify("已抓取界面  "+grab);
+            }
+            if (player.active()!=null && mc().screen==null && mc().getOverlay()==null)
+                overlay.render(mc(),player.active().overlays(player.time()),origin);
+            if (capture!=null && capture.save(mc())) completed();
         } catch (RuntimeException | IOException | LinkageError failure) {
             stop();
             notify("§c" + reason(failure));
@@ -346,7 +383,7 @@ public final class Studio {
         next.add(json);
         var all = new ArrayList<>(next);
         all.addAll(scripts);
-        player.publish(all, System.nanoTime());
+        player.publish(all, System.nanoTime(),cues);
         data = next;
         files.reset();
         notify("已保存到 config/director/shots/" + id + ".json");

@@ -20,9 +20,27 @@ final class DirectorCommands {
             Minecraft.getInstance().tell(Studio::open);
             return 1;
         });
+        root.then(literal("gui")
+                .then(literal("list").executes(c -> attempt(() ->
+                        Studio.notify("GUI  "+String.join(", ",overlay.names())))))
+                .then(literal("open").then(argument("id",StringArgumentType.word())
+                        .suggests((c,b) -> SharedSuggestionProvider.suggest(
+                                overlay.names().stream().filter(s -> !s.startsWith("grab:")),b))
+                        .executes(c -> attempt(() -> openGui(StringArgumentType.getString(c,"id"))))))
+                .then(literal("grab").then(argument("id",StringArgumentType.word()).executes(c -> attempt(() -> {
+                    if (recording()) throw new IllegalStateException("请先停止录制");
+                    overlay.arm(StringArgumentType.getString(c,"id"));
+                    Studio.notify("请打开要抓取的界面，退出世界后抓取失效");
+                }))))
+                .then(literal("clear").executes(c -> attempt(() -> {
+                    if (recording()) throw new IllegalStateException("请先停止录制");
+                    overlay.clearGrabs();
+                    Studio.notify("已取消抓取并清空界面缓存");
+                }))));
         root.then(literal("help").executes(c -> {
             Studio.notify("F8 控制台   F9 停止   /director list   mode 环境   live [编码器] 实况\n"
                     + "anchor set|look <名称>  ·  preview <镜头> [锚点]\n"
+                    + "gui list  ·  gui open <名称>  ·  gui grab <名称>  ·  gui clear\n"
                     + "mark [秒]  ·  undo  ·  save <编号>  ·  reset confirm\n"
                     + "pause  ·  resume  ·  seek <秒>  ·  speed <倍速>  ·  loop on|off  ·  stop\n"
                     + "data 重读 JSON  ·  export <镜头> <fps> PNG 序列\nmovie <镜头> <fps> [auto|gpu|metal|amf_gpu|hdr|preview|nvenc|cpu|qsv|amf|vaapi|videotoolbox] 直接输出视频"

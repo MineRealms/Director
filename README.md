@@ -12,6 +12,8 @@
 
 ## 能拍什么
 
+输入 `/director preview overlay_demo` 可以直接预览六秒的背包特写。按 **F8** 拖动时间轴，检查合成栏上的圈线、跟随镜头的说明和字幕。用 [GUI 叠加与关键帧标注指南](OVERLAYS.md) 接入自己的模组界面，或用 [KubeJS 示例](examples/overlays/overlay.js) 给现有镜头加标注。
+
 | 想拍的画面 | 在 Director 里怎么做 |
 |---|---|
 | 建筑、工厂和基地巡礼 | 准星选定中心，`reveal` 从近处绕拍，`canopy` 从高处掠过。换一个锚点，整套运镜可以复用。 |
@@ -84,8 +86,8 @@ ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=codec_na
 
 | 游戏版本 | 客户端文件 | 构建环境 |
 |---|---|---|
-| Minecraft 1.20.1 | `director-forge-1.20.1-0.2.0.jar` | Forge 47.4.29 · Java 17 |
-| Minecraft 1.21.1 | `director-neoforge-1.21.1-0.2.0.jar` | NeoForge 21.1.262 · Java 21 |
+| Minecraft 1.20.1 | `director-forge-1.20.1-0.3.0.jar` | Forge 47.4.29 · Java 17 |
+| Minecraft 1.21.1 | `director-neoforge-1.21.1-0.3.0.jar` | NeoForge 21.1.262 · Java 21 |
 
 登录 GitHub，在 [Actions](https://github.com/MineRealms/Director/actions/workflows/build.yml) 打开目标版本的成功构建，从 **Artifacts** 下载 `director-forge` 或 `director-neoforge`，解压后只把对应的一个 JAR 放进客户端的 `mods/`。也可以[从源码构建](#源码构建)。
 

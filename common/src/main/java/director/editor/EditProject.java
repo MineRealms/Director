@@ -1,6 +1,7 @@
 package director.editor;
 
 import director.timeline.Shot;
+import director.timeline.Overlay;
 import director.timeline.Shot.Sample;
 import java.util.*;
 import java.util.function.UnaryOperator;
@@ -146,17 +147,33 @@ public record EditProject(String name, List<Clip> clips, int muteMask) {
         }
         // Before the first cut, hold its entry. In later gaps, hold the previous exit.
         for (int i=spans.length-2;i>=0 && spans[0]==null;i--) if (spans[i]==null) spans[i]=spans[i+1];
-        return Shot.composition(id(),t,time -> {
+        java.util.function.DoubleFunction<Segment> segment = time -> {
             int index=Arrays.binarySearch(t,time);
             if (index < 0) index=-index-2;
             // Align decimal JSON edit points with the matching output frame (0.1 + 0.2).
             if (index+1 < t.length && t[index+1]-time < EPS) index++;
-            return spans[Math.min(index,spans.length-1)].sample(time);
-        });
+            return spans[Math.min(index,spans.length-1)];
+        };
+        return Shot.composition(id(),t,time -> segment.apply(time).sample(time),
+                time -> segment.apply(time).overlays(time));
     }
 
     private record Layer(Clip clip, Shot shot) {}
     private record Segment(double start, double end, Layer[] layers) {
+        List<Overlay.Frame> overlays(double time) {
+            double t = Math.max(start,Math.min(end,time));
+            var frames = new ArrayList<Overlay.Frame>();
+            collect(layers.length-1,t,1,frames);
+            return List.copyOf(frames);
+        }
+        // Same track priority, clip ramps, holds and transitions as the camera.
+        private void collect(int i,double t,double weight,List<Overlay.Frame> frames) {
+            Layer layer = layers[i];
+            double mix = i==0 ? 1 : layer.clip.weight(t);
+            if (mix<1) collect(i-1,t,weight*(1-mix),frames);
+            if (mix>0) for (var frame : layer.shot.overlays(layer.clip.source(t)))
+                frames.add(frame.weighted(weight*mix));
+        }
         Sample sample(double time) {
             double t = Math.max(start,Math.min(end,time));
             int base = layers.length-1;

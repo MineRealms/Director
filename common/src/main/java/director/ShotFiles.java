@@ -19,7 +19,7 @@ final class ShotFiles {
 
     static List<String> builtins() throws IOException {
         List<String> shots = new ArrayList<>();
-        for (String id : List.of("reveal", "canopy")) {
+        for (String id : List.of("reveal", "canopy", "overlay_demo")) {
             try (var in = ShotFiles.class.getResourceAsStream("/assets/director/shots/" + id + ".json")) {
                 if (in == null) throw new IOException("内置镜头缺失  " + id);
                 shots.add(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));

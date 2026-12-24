@@ -135,6 +135,7 @@ final class EditScreen extends Screen {
 
     @Override public void render(GuiGraphics g,int mouseX,int mouseY,float delta) {
         if (player.project()==null) { onClose(); return; }
+        Studio.panelPreview(g);
         mx=mouseX;
         my=mouseY;
         hint=null;

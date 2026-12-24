@@ -56,6 +56,7 @@ final class DirectorScreen extends Screen {
     private void draw(GuiGraphics g, String s, int x, int y, int color) { g.drawString(font,s,x,y,color,false); }
 
     @Override public void render(GuiGraphics g, int mx, int my, float delta) {
+        Studio.panelPreview(g);
         buttons.clear();
         hover = null;
         int w = Math.min(540,width-12);

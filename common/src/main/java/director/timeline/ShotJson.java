@@ -23,7 +23,7 @@ final class ShotJson {
 
     private ShotJson() {}
 
-    static Shot parse(String json) {
+    static Shot parse(String json,List<Overlay.Attachment> extras) {
         if (json == null || json.isBlank() || json.length() > MAX_JSON_CHARS) {
             throw new IllegalArgumentException("Shot JSON must contain 1 to " + MAX_JSON_CHARS + " characters");
         }
@@ -34,6 +34,7 @@ final class ShotJson {
             Set<String> fields = new HashSet<>();
             String id = null;
             List<Key> keys = null;
+            List<Overlay> root = new ArrayList<>(), cues = new ArrayList<>();
             Curve curve = Curve.SMOOTH;
             while (reader.hasNext()) {
                 switch (field(reader, fields)) {
@@ -43,7 +44,8 @@ final class ShotJson {
                             throw error("$.id", "expected 1–64 lowercase letters, digits, underscores or hyphens");
                         }
                     }
-                    case "keys" -> keys = keys(reader);
+                    case "keys" -> keys = keys(reader,cues);
+                    case "overlays" -> OverlayJson.read(reader,root);
                     case "curve" -> curve = curve(reader);
                     default -> throw error(reader.getPath(), "unknown shot field");
                 }
@@ -58,13 +60,21 @@ final class ShotJson {
             if (keys == null) {
                 throw error("$.keys", "required");
             }
-            return new Shot(id, keys.toArray(Key[]::new), curve);
+            root.addAll(cues);
+            for (var extra : extras) {
+                if (!id.equals(extra.shot())) continue;
+                if (extra.key()<0 || extra.key()>=keys.size())
+                    throw error(id,"overlay key index out of range: "+extra.key());
+                root.add(OverlayJson.parse(extra.json()).shifted(keys.get(extra.key()).time()));
+            }
+            if (root.size()>OverlayJson.MAX) throw error(id,"too many overlays");
+            return new Shot(id, keys.toArray(Key[]::new), curve,root);
         } catch (IOException | IllegalStateException ex) {
             throw new IllegalArgumentException("Invalid shot JSON at " + reader.getPath() + ": " + ex.getMessage(), ex);
         }
     }
 
-    private static List<Key> keys(JsonReader reader) throws IOException {
+    private static List<Key> keys(JsonReader reader,List<Overlay> cues) throws IOException {
         expect(reader, JsonToken.BEGIN_ARRAY, "an array of keyframes");
         reader.beginArray();
         List<Key> keys = new ArrayList<>();
@@ -73,7 +83,9 @@ final class ShotJson {
                 throw error("$.keys", "at most " + MAX_KEYS + " keyframes are supported");
             }
             String path = reader.getPath();
-            Key key = key(reader);
+            int before = cues.size();
+            Key key = key(reader,cues);
+            for (int j=before;j<cues.size();j++) cues.set(j,cues.get(j).shifted(key.time()));
             if (keys.isEmpty()) {
                 if (key.time() != 0) {
                     throw error(path + ".t", "the first keyframe must start at 0 seconds");
@@ -95,7 +107,7 @@ final class ShotJson {
         return keys;
     }
 
-    private static Key key(JsonReader reader) throws IOException {
+    private static Key key(JsonReader reader,List<Overlay> cues) throws IOException {
         String path = reader.getPath();
         expect(reader, JsonToken.BEGIN_OBJECT, "a keyframe object");
         reader.beginObject();
@@ -112,6 +124,7 @@ final class ShotJson {
             switch (field(reader, fields)) {
                 case "t" -> time = number(reader);
                 case "position" -> position = vector(reader);
+                case "overlays" -> OverlayJson.read(reader,cues);
                 case "target" -> target = vector(reader);
                 case "yaw" -> yaw = Shot.wrap(number(reader));
                 case "pitch" -> pitch = number(reader);

@@ -1,0 +1,47 @@
+{
+  "id": "overlay_demo",
+  "curve": "linear",
+  "keys": [
+    {"t":0, "position":[0,1.6,1], "yaw":0, "pitch":0, "fov":60},
+    {"t":1, "position":[0.12,1.65,1.1], "yaw":1, "pitch":0, "fov":59,
+      "overlays":[
+        {
+          "space":"anchor", "at":[-2.5,1.9,7], "width":3.4, "billboard":true,
+          "canvas":[220,105], "duration":4.8, "fadeIn":0.35, "fadeOut":0.5,
+          "motion":[{"t":0,"offset":[0,-0.35,0]},{"t":0.6,"offset":[0,0,0]}],
+          "draw":[
+            {"type":"rect","from":[7,7],"to":[216,98],"fill":true,"color":"#ED102033"},
+            {"type":"rect","from":[7,7],"to":[10,98],"fill":true,"color":"#56F7D3"},
+            {"type":"text","at":[22,19],"size":15,"text":"装备检查","color":"#56F7D3","reveal":0.5},
+            {"type":"line","from":[22,42],"to":[197,42],"color":"#678593","reveal":0.65},
+            {"type":"text","at":[22,54],"size":11,"text":"背包与合成栏","delay":0.45,"reveal":0.6},
+            {"type":"text","at":[22,74],"size":9,"text":"INVENTORY   /   01","color":"#9DB7CA","delay":0.8}
+          ]
+        }
+      ]},
+    {"t":6, "position":[0.5,1.8,1.5], "yaw":5, "pitch":1, "roll":-3, "fov":54}
+  ],
+  "overlays":[
+    {
+      "gui":"inventory", "space":"anchor", "at":[1.25,1.75,7], "width":5.8,
+      "canvas":[256,192], "rotation":[-21,6,2], "fadeIn":0.45, "duration":6, "fadeOut":0.5,
+      "motion":[
+        {"t":0,"scale":0.6,"rotation":[-60,6,2]},
+        {"t":1.3,"scale":1,"rotation":[-21,6,2]},
+        {"t":6,"scale":1.04,"rotation":[-9,2,0]}
+      ],
+      "draw":[
+        {"type":"circle","at":[202,49],"radius":15,"stroke":1.7,"color":"#FFB634","delay":1,"reveal":0.6},
+        {"type":"arrow","from":[248,24],"to":[220,39],"stroke":2,"color":"#FFB634","delay":1.6,"reveal":0.4}
+      ]
+    },
+    {
+      "canvas":[480,270],
+      "draw":[
+        {"type":"rect","from":[19,232],"to":[164,254],"color":"#DC102033","fill":true},
+        {"type":"text","at":[27,239],"size":9,"text":"DIRECTOR   /   空间界面","color":"#FFFFFF"},
+        {"type":"path","points":[[19,256],[164,256],[176,244],[461,244]],"stroke":1.2,"color":"#56F7D3","reveal":6}
+      ]
+    }
+  ]
+}

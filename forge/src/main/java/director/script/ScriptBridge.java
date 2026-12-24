@@ -4,7 +4,7 @@ import dev.latvian.mods.kubejs.client.KubeJSClient;
 import dev.latvian.mods.kubejs.script.ScriptType;
 
 public final class ScriptBridge {
-    private static final ScriptSubmissions SUBMISSIONS = new ScriptSubmissions();
+    private static final ScriptSubmissions SUBMISSIONS = new ScriptSubmissions(director.Studio::openGui);
 
     private ScriptBridge() {}
 

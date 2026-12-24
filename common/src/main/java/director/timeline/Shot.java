@@ -1,5 +1,9 @@
 package director.timeline;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.DoubleFunction;
+
 /**
  * An immutable camera timeline. Position and target coordinates are offsets from
  * the same anchor. Angles are degrees in Minecraft's camera coordinate system.
@@ -41,9 +45,21 @@ public final class Shot {
     private final String id;
     private final Key[] keys;
     private final double[] cuts;
-    private final java.util.function.DoubleFunction<Sample> composition;
+    private final DoubleFunction<Sample> composition;
 
-    Shot(String id, Key[] source, Curve defaultCurve) {
+    private final DoubleFunction<List<Overlay.Frame>> cueTrack;
+
+    Shot(String id, Key[] source, Curve defaultCurve, List<Overlay> overlays) {
+        List<Overlay> cues = List.copyOf(overlays);
+        cueTrack = time -> {
+            if (cues.isEmpty()) return List.of();
+            var frames = new ArrayList<Overlay.Frame>();
+            for (Overlay cue : cues) {
+                Overlay.Frame frame = cue.sample(time);
+                if (frame!=null) frames.add(frame);
+            }
+            return List.copyOf(frames);
+        };
         this.id = id;
         cuts = null;
         composition = null;
@@ -64,15 +80,31 @@ public final class Shot {
     }
 
     public static Shot parse(String json) {
-        return ShotJson.parse(json);
+        return parse(json,List.of());
+    }
+
+    public static Shot parse(String json,List<Overlay.Attachment> extras) {
+        return ShotJson.parse(json,extras);
+    }
+
+    public List<Overlay.Frame> overlays(double time) {
+        if (!Double.isFinite(time)) throw new IllegalArgumentException("invalid overlay time");
+        return cueTrack.apply(Math.max(0,Math.min(duration(),time)));
     }
 
     /** Sample the edit at continuous output time. Never quantize cuts to a preview frame rate. */
-    public static Shot composition(String id, double[] markers, java.util.function.DoubleFunction<Sample> sampler) {
-        return new Shot(id, markers, sampler);
+    public static Shot composition(String id, double[] markers, DoubleFunction<Sample> sampler) {
+        return composition(id,markers,sampler,t -> List.of());
     }
 
-    private Shot(String name, double[] markers, java.util.function.DoubleFunction<Sample> sampler) {
+    public static Shot composition(String id, double[] markers, DoubleFunction<Sample> sampler,
+                                   DoubleFunction<List<Overlay.Frame>> overlays) {
+        return new Shot(id,markers,sampler,overlays);
+    }
+
+    private Shot(String name, double[] markers, DoubleFunction<Sample> sampler,
+                 DoubleFunction<List<Overlay.Frame>> overlays) {
+        cueTrack = java.util.Objects.requireNonNull(overlays);
         if (!name.matches("[a-z0-9_-]{1,64}")) throw new IllegalArgumentException("无效的合成镜头名");
         id = name;
         cuts = markers.clone();
