@@ -54,6 +54,20 @@ public final class Studio {
     static int marks() { return files == null ? 0 : files.count(); }
     private static Minecraft mc() { return Minecraft.getInstance(); }
 
+    /** Live captures follow the client's real camera through a dimension handoff. */
+    private static boolean liveCapture() {
+        return capture != null && player.active() == null;
+    }
+
+    private static void handoffWorld() {
+        ClientLevel next = mc().level;
+        if (next == null || next == world) return;
+        world = next;
+        // Keep the live capture, shot files and watch intact. CameraState will
+        // bind to the new ClientLevel on the next render frame.
+        notify("已切换场景世界  " + next.dimension().location());
+    }
+
     static void notify(String text) {
         notice = text;
         noticeUntil = System.nanoTime() + 3_000_000_000L;
@@ -81,7 +95,10 @@ public final class Studio {
 
     private static void requireWorld() {
         if (mc().level == null || mc().player == null) throw new IllegalStateException("请先进入世界");
-        if (mc().level != world) enter();
+        if (mc().level != world) {
+            if (liveCapture()) handoffWorld();
+            else enter();
+        }
     }
 
     private static Path scriptDir() {
@@ -172,7 +189,10 @@ public final class Studio {
             if (world != null) disconnect();
             return;
         }
-        if (mc().level != world) enter();
+        if (mc().level != world) {
+            if (liveCapture()) handoffWorld();
+            else enter();
+        }
         if (watch == null) return;
         try {
             if (watch.poll()) dirty = true;
@@ -270,9 +290,16 @@ public final class Studio {
             if (mc().options.keyCommand.consumeClick()) mc().setScreen(new net.minecraft.client.gui.screens.ChatScreen("/"));
             else if (mc().options.keyChat.consumeClick()) mc().setScreen(new net.minecraft.client.gui.screens.ChatScreen(""));
         }
-        if (mc().level != world || mc().player == null || !mc().player.isAlive()) {
+        if (mc().player == null || !mc().player.isAlive()) {
             stop();
             return;
+        }
+        if (mc().level != world) {
+            if (liveCapture()) handoffWorld();
+            else {
+                stop();
+                return;
+            }
         }
         try {
             if (capture != null) {

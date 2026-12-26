@@ -29,6 +29,17 @@ final class EntityTracking {
         return ReplayEngine.playing() ? ReplayEngine.level() : Minecraft.getInstance().level;
     }
 
+    private static Entity find(ClientLevel world, Binding binding) {
+        if (world == null) return null;
+        Entity entity = world.getEntity(binding.id());
+        if (entity != null && !entity.isRemoved() && entity.getUUID().equals(binding.uuid())) return entity;
+        // A natural dimension transfer may recreate the entity with a new
+        // numeric ID while preserving its UUID. Rebind to that live instance.
+        return StreamSupport.stream(world.entitiesForRendering().spliterator(), false)
+                .filter(candidate -> !candidate.isRemoved() && candidate.getUUID().equals(binding.uuid()))
+                .findFirst().orElse(null);
+    }
+
     /** Explicit query only. Do not search the live level while a tape is staged. */
     static void targets() {
         var mc = Minecraft.getInstance();
@@ -65,10 +76,13 @@ final class EntityTracking {
         if (b == null) return new Shot.Sample(origin.x+s.x(), origin.y+s.y(), origin.z+s.z(),
                 s.yaw(), s.pitch(), s.roll(), s.fov());
         ClientLevel world = level();
-        Entity entity = world == null ? null : world.getEntity(b.id());
-        if (entity == null || entity.isRemoved() || !entity.getUUID().equals(b.uuid())) {
+        Entity entity = find(world, b);
+        if (entity == null) {
             clear();
             throw new IllegalStateException("跟踪目标已卸载，已解除绑定");
+        }
+        if (entity.getId() != b.id()) {
+            binding = b = new Binding(b.mode(), entity.getId(), b.uuid(), b.hull());
         }
         float partial = TrackingTime.partial(Minecraft.getInstance());
         if (b.mode() == Mode.HULL) {

@@ -116,3 +116,6 @@ final class CartIntegration {
 - 固定步长录制结束时会校验 `serverTicks` 与 `clientTicks`。两者应均为 `1 + floor((frames - 1) × 20 / fps)`。例如 30 FPS、300 帧时，两侧各执行 200 刻。
 - `tests/FrameClockTest.java` 覆盖 1 至 60 FPS 下每种帧率的最长输出、两线程握手、重复请求、未完成提交和非法帧率。
 - `tests/TrackingTest.java` 在映射后的游戏客户端类路径上运行，无需打开游戏窗口，覆盖五种跟踪模式、垂直方向、航向环绕、船体横滚、适配器注册与注销及无效坐标。实际载具模型对齐需在安装对应模组的客户端中验证。
+## Cross-dimension live handoff
+
+`/director live` preserves its frame sequence during a client dimension change and updates the render world in place. Entity tracking also rebinds by UUID when a vehicle is recreated with a new numeric ID. Use live capture for a one-take flight; a JSON shot remains bound to one client level.

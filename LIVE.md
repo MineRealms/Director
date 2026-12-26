@@ -1,5 +1,9 @@
 # 实时录制玩家画面
 
+## Cross-dimension live capture
+
+Live capture keeps the same frame sequence when the player changes dimensions. The render world is handed off to the new client level, so a single `/director live` recording can include a launch, a natural dimension transfer, an orbital approach, and an interior move. Static shot playback still requires one client level per shot.
+
 输入 `/director live` 开始，按 **F9** 或输入 `/director stop` 保存。无需镜头、锚点或脚本。录制过程中照常操作玩家和切换视角。默认使用 `auto` 输出无声 MP4，需要本机 FFmpeg。也可以指定[视频编码模式](README.md#直接录制-mp4)，例如 `/director live cpu`。没有 FFmpeg 时可用 `/director live png` 先存无损图片。
 
 | 场景 | 选择 | 时间和帧数 |
